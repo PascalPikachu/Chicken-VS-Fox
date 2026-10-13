@@ -1,0 +1,41 @@
+using UnityEngine;
+
+public sealed class HealthBarFollower : MonoBehaviour
+{
+    private Transform target;
+    private float worldYOffset;
+
+    public void Initialize(Transform targetTransform, float fixedTargetWorldHeight, float bottomEdgeOffset)
+    {
+        target = targetTransform;
+        worldYOffset = -Mathf.Abs(fixedTargetWorldHeight) * 0.5f - bottomEdgeOffset;
+        LateUpdate();
+    }
+
+    private void LateUpdate()
+    {
+        if (target == null)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
+        // Follow the target's position, but never inherit its squash, stretch, or rotation.
+        transform.position = target.position + Vector3.up * worldYOffset;
+        transform.rotation = Quaternion.identity;
+
+        // Match the target's front/back depth so a large front object cannot make this
+        // independent bar appear above objects that are actually closer to the player.
+        int baseOrder = Mathf.Clamp(60 - Mathf.RoundToInt(target.position.y * 2f), 10, 90);
+        SpriteRenderer[] renderers = GetComponentsInChildren<SpriteRenderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            if (renderers[i] == null)
+                continue;
+
+            // Keep the bar in the target's depth band. A nearer object can therefore
+            // cover a farther object's bar instead of the bar jumping to the front.
+            renderers[i].sortingOrder = baseOrder + (renderers[i].transform.name == "Fill" ? 1 : 0);
+        }
+    }
+}
