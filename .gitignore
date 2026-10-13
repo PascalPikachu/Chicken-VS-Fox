@@ -12,13 +12,22 @@
 # IDE and generated project files
 .vs/
 .idea/
+.gradle/
 *.csproj
 *.sln
 *.slnx
+*.unityproj
+*.user
+*.pidb
+*.pdb
+*.mdb
 
-# Local/generated project archives
+# Local/generated project archives and builds
 Eggsplosion.zip
 Eggsplosion/
+*.apk
+*.aab
+*.unitypackage
 
 # OS files
 .DS_Store
