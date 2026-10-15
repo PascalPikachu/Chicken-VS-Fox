@@ -4,6 +4,8 @@ using UnityEngine.UI;
 [ExecuteAlways]
 public class MobileBounceVisualLibrary : MonoBehaviour
 {
+    [Header("小鸡与鸡蛋对应表 点击引用定位素材")]
+    public CompanionArtRow[] companionArtRows = new CompanionArtRow[12];
     [SerializeField, HideInInspector] private bool referenceScalesInitialized;
 
     private static readonly string[] TemplateNames =
@@ -11,7 +13,8 @@ public class MobileBounceVisualLibrary : MonoBehaviour
         "Player", "Egg", "Fire Egg", "Snow Egg", "Iron Egg", "Thunder Egg", "Sun Egg", "Baby Egg", "Split Egg", "Split Egg Left", "Split Egg Right", "Split Egg Burst", "Thunder Arc", "Sunlight Beam", "Enemy Projectile",
         "Normal Enemy", "Shooter Enemy", "Dash Enemy", "Digging Fox", "Tank Enemy", "Boss", "Boss Landing Effect", "Chest", "Health Potion",
         "Dark Grid Cell", "Light Grid Cell", "Burning Flame", "Snow Egg Shard", "Iron Hit Effect", "Health Gain Icon",
-        "Enemy Health Bar", "Chest Health Bar", "Boss Health Bar", "Turn Progress Slider", "Boss Turn Marker", "Player Heart", "Player Heart 75", "Player Heart 50", "Player Heart 25", "Player Heart Lost", "Game Background"
+        "Enemy Health Bar", "Chest Health Bar", "Boss Health Bar", "Turn Progress Slider", "Boss Turn Marker", "Player Heart", "Player Heart 75", "Player Heart 50", "Player Heart 25", "Player Heart Lost", "Game Background",
+        "Reserved Chick 1", "Reserved Chick 2", "Reserved Chick 3", "Reserved Chick 4", "Reserved Chick 5"
     };
 
     private void OnEnable()
@@ -52,6 +55,11 @@ public class MobileBounceVisualLibrary : MonoBehaviour
             GameObject template = new GameObject(TemplateNames[i]);
             template.transform.SetParent(transform, false);
             template.transform.localPosition = new Vector3((i % 5) * 1.6f, -(i / 5) * 1.5f, 0f);
+            if (TemplateNames[i].StartsWith("Reserved Chick "))
+            {
+                int slot = int.Parse(TemplateNames[i].Substring("Reserved Chick ".Length)) - 1;
+                template.transform.localPosition = new Vector3(slot * 1.6f, -13.5f, 0f);
+            }
             MobileBounceGame game = FindFirstObjectByType<MobileBounceGame>();
             template.transform.localScale = game != null
                 ? game.GetVisualTemplateScale(TemplateNames[i])
@@ -60,6 +68,46 @@ public class MobileBounceVisualLibrary : MonoBehaviour
             renderer.sprite = CreateSpriteFor(TemplateNames[i]);
             renderer.color = GetColorFor(TemplateNames[i]);
             renderer.sortingOrder = 200;
+        }
+
+        MobileBounceCanvasUI ui = FindFirstObjectByType<MobileBounceCanvasUI>();
+        if (ui != null)
+        {
+            string[] keys = { "火焰煎蛋", "雪球鸡蛋", "铁蛋", "雷电鸡蛋", "太阳蛋", "宝宝蛋", "分裂鸡蛋" };
+            string[] eggs = { "Fire Egg", "Snow Egg", "Iron Egg", "Thunder Egg", "Sun Egg", "Baby Egg", "Split Egg" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                var definition = ui.GetArtifactDefinition(keys[i]);
+                Transform card = EnsureStateTemplate("Companion " + eggs[i] + " Card", new Vector3((i % 5) * 1.6f, -15f - (i / 5) * 1.5f, 0f), definition.icon, Color.white);
+                Transform companion = EnsureStateTemplate("Companion " + eggs[i], new Vector3((i % 5) * 1.6f, -18f - (i / 5) * 1.5f, 0f), definition.icon, Color.white);
+                if (definition.cardTemplate == null) definition.cardTemplate = card;
+                if (definition.companionTemplate == null) definition.companionTemplate = companion;
+                if (definition.projectileTemplate == null) definition.projectileTemplate = transform.Find(eggs[i]);
+                string[] effectNames = i == 0 ? new[] { "Burning Flame" } :
+                    i == 1 ? new[] { "Snow Egg Shard" } :
+                    i == 2 ? new[] { "Iron Hit Effect" } :
+                    i == 3 ? new[] { "Thunder Arc" } :
+                    i == 4 ? new[] { "Sunlight Beam" } :
+                    i == 6 ? new[] { "Split Egg Left", "Split Egg Right", "Split Egg Burst" } : new string[0];
+                EnsureArtRow(i, keys[i], false, definition.cardTemplate, definition.companionTemplate,
+                    definition.projectileTemplate, effectNames);
+            }
+            var slots = new[] { ui.reservedChick1, ui.reservedChick2, ui.reservedChick3,
+                ui.reservedChick4, ui.reservedChick5 };
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (slots[i] == null) continue;
+                Transform chick = transform.Find("Reserved Chick " + (i + 1));
+                if (slots[i].visualTemplate == null) slots[i].visualTemplate = chick;
+                if (slots[i].companionTemplate == null) slots[i].companionTemplate = chick;
+                Color color = GetColorFor("Reserved Chick " + (i + 1));
+                Transform card = EnsureStateTemplate("Reserved Chick " + (i + 1) + " Card", new Vector3(i * 1.6f, -21f, 0f), slots[i].icon, color);
+                Transform egg = EnsureStateTemplate("Reserved Chick " + (i + 1) + " Egg", new Vector3(i * 1.6f, -22.5f, 0f), CreateCircleSprite(), color);
+                if (slots[i].cardTemplate == null) slots[i].cardTemplate = card;
+                if (slots[i].projectileTemplate == null) slots[i].projectileTemplate = egg;
+                EnsureArtRow(i + 7, "预留小鸡 " + (i + 1), true, slots[i].cardTemplate,
+                    slots[i].companionTemplate, slots[i].projectileTemplate, new string[0]);
+            }
         }
 
         if (!referenceScalesInitialized)
@@ -286,8 +334,65 @@ public class MobileBounceVisualLibrary : MonoBehaviour
         return CreateSquareSprite();
     }
 
+    private void EnsureArtRow(int index, string key, bool reserved, Transform card, Transform chick,
+        Transform egg, string[] effectNames)
+    {
+        if (companionArtRows == null || companionArtRows.Length != 12)
+            System.Array.Resize(ref companionArtRows, 12);
+        CompanionArtRow row = companionArtRows[index];
+        if (row == null)
+        {
+            GameObject marker = new GameObject("Art Row " + (index + 1) + " " + key);
+            marker.transform.SetParent(transform, false);
+            marker.transform.localPosition = new Vector3(10f, -index * 2f, 0f);
+            row = marker.AddComponent<CompanionArtRow>();
+            row.gameplayKey = key;
+            row.reservedOnly = reserved;
+            companionArtRows[index] = row;
+            TextMesh label = marker.AddComponent<TextMesh>();
+            label.text = key + (reserved ? " [Reserved]" : "") + "   Card / Chick / Egg / FX";
+            label.characterSize = 0.12f;
+            label.fontSize = 40;
+            label.anchor = TextAnchor.MiddleLeft;
+            label.color = Color.white;
+            // Lay out only on first creation; later art edits and positions are preserved.
+            Transform[] parts = { card, chick, egg };
+            for (int i = 0; i < parts.Length; i++)
+                if (parts[i] != null) parts[i].localPosition = new Vector3(10f + i * 1.6f, -index * 2f - 0.8f, 0f);
+            for (int i = 0; i < effectNames.Length; i++)
+            {
+                Transform effect = transform.Find(effectNames[i]);
+                if (effect != null) effect.localPosition = new Vector3(14.8f + i * 1.6f, -index * 2f - 0.8f, 0f);
+            }
+        }
+        row.choiceCard = card;
+        row.followingChick = chick;
+        row.firedEgg = egg;
+        row.effects = new Transform[effectNames.Length];
+        for (int i = 0; i < effectNames.Length; i++) row.effects[i] = transform.Find(effectNames[i]);
+    }
+
+    private Transform EnsureStateTemplate(string name, Vector3 position, Sprite sprite, Color color)
+    {
+        Transform existing = transform.Find(name);
+        if (existing != null) return existing;
+        GameObject sample = new GameObject(name);
+        sample.transform.SetParent(transform, false);
+        sample.transform.localPosition = position;
+        SpriteRenderer renderer = sample.AddComponent<SpriteRenderer>();
+        renderer.sprite = sprite != null ? sprite : CreateSquareSprite();
+        renderer.color = color;
+        renderer.sortingOrder = 200;
+        return sample.transform;
+    }
+
     private Color GetColorFor(string name)
     {
+        if (name == "Reserved Chick 1") return new Color(1f, 0.65f, 0.2f);
+        if (name == "Reserved Chick 2") return new Color(0.3f, 0.85f, 1f);
+        if (name == "Reserved Chick 3") return new Color(0.75f, 0.45f, 1f);
+        if (name == "Reserved Chick 4") return new Color(0.4f, 1f, 0.55f);
+        if (name == "Reserved Chick 5") return new Color(1f, 0.45f, 0.7f);
         if (name == "Player") return new Color(0.25f, 0.85f, 1f);
         if (name == "Egg") return new Color(1f, 0.9f, 0.35f);
         if (name == "Fire Egg" || name == "Burning Flame") return new Color(1f, 0.28f, 0.04f);

@@ -3,6 +3,7 @@ using UnityEngine;
 public sealed class HealthBarFollower : MonoBehaviour
 {
     private Transform target;
+    public Transform Target => target;
     private float worldYOffset;
 
     public void Initialize(Transform targetTransform, float fixedTargetWorldHeight, float bottomEdgeOffset)

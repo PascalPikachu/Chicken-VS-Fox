@@ -6,6 +6,18 @@ using UnityEngine.InputSystem;
 [ExecuteAlways]
 public class MobileBounceGame : MonoBehaviour
 {
+    [System.Serializable]
+    public class FoxSpawnRegion
+    {
+        [Tooltip("从棋盘顶部开始编号，1 表示最上面一排。开局和回合补充均使用此范围。")]
+        [Min(1)] public int firstRowFromTop = 1;
+        [Min(1)] public int lastRowFromTop = 2;
+        [Tooltip("开启后，生成区域随回合向下扩展；默认关闭。")]
+        public bool expandOverTurns = false;
+        [Min(1)] public int expansionEveryTurns = 3;
+        [Tooltip("扩展后最深可到顶部数的第几排。")]
+        [Min(1)] public int deepestRowFromTop = 5;
+    }
     private const int TurnProgressMaxValue = 40;
     private const int EggSortingOrder = 300;
 
@@ -71,6 +83,123 @@ public class MobileBounceGame : MonoBehaviour
     [Header("Canvas UI")]
     [InspectorName("Canvas UI 控制器")]
     public MobileBounceCanvasUI canvasUI;
+    [Header("母鸡受击 Juice")]
+    public bool playerHitJuiceEnabled = true;
+    public Color playerHitFlashColor = new Color(1f, 0.15f, 0.15f, 1f);
+    [Range(0f, 1f)] public float playerHitFlashStrength = 0.8f;
+    [Min(0f)] public float playerHitJuiceDuration = 0.25f;
+    [Min(0f)] public float playerHitShakeAmplitude = 0.06f;
+    [Min(0f)] public float playerHitShakeFrequency = 26f;
+
+    [Header("狐狸越界撞击 Juice 不含 Boss")]
+    [Min(0f)] public float foxAttackRetreatDistance = 0.35f;
+    [Min(0f)] public float foxAttackRetreatDuration = 0.14f;
+    [Min(0f)] public float foxAttackDashDuration = 0.12f;
+    [Min(0f)] public float foxAttackFadeDuration = 0.15f;
+    public bool foxImpactScreenShakeEnabled = true;
+    [Tooltip("每 1 点伤害的震屏幅度。0.5 点伤害使用一半幅度；每个攻击独立排队震动。")]
+    [Min(0f)] public float foxImpactScreenShakeAmplitude = 0.045f;
+    [Tooltip("单次震屏幅度上限，避免高伤害导致过强震动。")]
+    [Min(0f)] public float playerImpactScreenShakeMaxAmplitude = 0.18f;
+    [Min(0f)] public float foxImpactScreenShakeDuration = 0.16f;
+    [Min(0f)] public float foxImpactScreenShakeFrequency = 30f;
+    private readonly HashSet<GameObject> attackingFoxes = new HashSet<GameObject>();
+
+    [Header("生物待机呼吸 脚底固定 仅视觉")]
+    public bool creatureFloatEnabled = true;
+    [Tooltip("身体顶部上下伸缩的世界距离；脚底固定，碰撞和血条不受影响。")]
+    [Min(0f)] public float creatureFloatAmplitude = 0.06f;
+    [Min(0f)] public float creatureFloatFrequency = 0.8f;
+    [Header("狐狸低血量待机 仅视觉")]
+    [InspectorName("低血量待机触发比例")]
+    [Range(0f, 1f)] public float foxLowHealthIdleThreshold = 0.5f;
+    [InspectorName("低血量待机幅度倍率")]
+    [Range(0f, 1f)] public float foxLowHealthIdleAmplitudeMultiplier = 0.5f;
+    [InspectorName("低血量待机速度倍率")]
+    [Range(0f, 1f)] public float foxLowHealthIdleSpeedMultiplier = 0.65f;
+
+    public bool IsFoxLowHealth(GameObject creature)
+    {
+        float ratio;
+        if (creature.TryGetComponent<Brick>(out var normal)) ratio = normal.HealthRatio;
+        else if (creature.TryGetComponent<ShooterEnemy>(out var shooter)) ratio = shooter.HealthRatio;
+        else if (creature.TryGetComponent<DashEnemy>(out var dash)) ratio = dash.HealthRatio;
+        else if (creature.TryGetComponent<TankEnemy>(out var tank)) ratio = tank.HealthRatio;
+        else if (creature.TryGetComponent<BossEnemy>(out var boss)) ratio = boss.HealthRatio;
+        else return false;
+        return ratio > 0f && ratio < foxLowHealthIdleThreshold;
+    }
+
+    public bool CanFloatCreature(GameObject creature)
+    {
+        return Application.isPlaying && gameStarted && !gameOver && creatureFloatEnabled
+            && !defeatedFoxes.Contains(creature) && !attackingFoxes.Contains(creature)
+            && !diggingVisuals.ContainsKey(creature.transform);
+    }
+
+    public bool CanAnimateCompanions => Application.isPlaying && gameStarted && !gameOver;
+
+    [Header("母鸡瞄准与发射 Juice 仅视觉")]
+    [InspectorName("母鸡跟随瞄准转头")]
+    public bool playerAimFacingEnabled = true;
+    [InspectorName("母鸡转头角度阈值")]
+    [Tooltip("相对正上方 Y 轴的偏转角度。中间区域保持上一次朝向。")]
+    [Range(0f, 89f)] public float playerAimFacingAngle = 10f;
+    [InspectorName("母鸡原始素材朝右")]
+    [Tooltip("当前素材默认朝左时不勾选；更换成默认朝右的素材后勾选。")]
+    public bool playerArtworkFacesRight;
+    [InspectorName("启用瞄准与发射动画")]
+    public bool playerAimJuiceEnabled = true;
+    [InspectorName("瞄准放大倍率")]
+    [Min(1f)] public float playerAimScale = 1.08f;
+    [InspectorName("瞄准放大时间")]
+    [Min(0f)] public float playerAimEnlargeDuration = 0.15f;
+    [InspectorName("发射收缩倍率")]
+    [Range(0.5f, 1f)] public float playerFireSquashScale = 0.92f;
+    [InspectorName("发射收缩时间")]
+    [Min(0f)] public float playerFireSquashDuration = 0.06f;
+    [InspectorName("发射回弹时间")]
+    [Min(0f)] public float playerFireReboundDuration = 0.3f;
+    [InspectorName("发射回弹强度")]
+    [Min(0f)] public float playerFireReboundAmount = 0.06f;
+    [InspectorName("回弹左右晃动幅度")]
+    [Min(0f)] public float playerFireSwayAmplitude = 0.06f;
+    [InspectorName("回弹左右晃动频率")]
+    [Min(0f)] public float playerFireSwayFrequency = 10f;
+
+    public bool IsPlayerVisual(GameObject creature) => launcher != null && creature == launcher.gameObject;
+    public bool IsPlayerAiming => CanAnimateCompanions && isAiming && !showingArtifactChoices
+        && !showingArtifactTestMenu && !isLaunching && !isAdvancingTurn;
+
+    [Header("跟随小鸡展示与待机 仅视觉")]
+    [Tooltip("关闭后隐藏母鸡两侧的小鸡展示。")]
+    public bool showSelectedEggDisplay = true;
+    [Tooltip("统一展示图片覆盖项。填写后覆盖所有跟随小鸡；留空使用各小鸡 Companion Sprite 或素材库模板。不会改变卡片或发射鸡蛋。")]
+    public Sprite selectedEggDisplaySprite;
+    [Tooltip("右侧小鸡相对母鸡的位置。Y 表示脚底基准线，缩放不会使脚底悬空。")]
+    public Vector3 selectedEggDisplayOffset = new Vector3(5.3f, -0.4f, 0f);
+    [Tooltip("左侧小鸡相对母鸡的位置。Y 表示脚底基准线；与右侧设为相同值即可站在同一水平面。")]
+    public Vector3 selectedEggDisplayLeftOffset = new Vector3(-5.3f, -0.4f, 0f);
+    [HideInInspector] public int selectedEggDisplayRightCapacity = 5;
+    [Tooltip("左侧小鸡沿 Y 轴镜像，也就是左右翻转，使其朝向母鸡。")]
+    public bool selectedEggDisplayFlipLeft = true;
+    [Tooltip("相邻小鸡外观边缘之间的空隙，单位为世界坐标。排列位置自动考虑各小鸡的实际尺寸。")]
+    [Min(0f)] public float selectedEggDisplaySpacing = 0.8f;
+    [Tooltip("所有跟随小鸡的统一大小倍率。X 控制宽度，Y 控制高度；乘以各小鸡 Companion Size。素材库的缩放只用于预览，不影响游戏尺寸。")]
+    public Vector2 selectedEggDisplaySize = Vector2.one;
+    [Tooltip("每往外排列一对小鸡，Display Size 的 X 和 Y 各减少多少。")]
+    [Min(0f)] public float selectedEggDisplaySizeDecreasePerPair = 0.2f;
+    [Tooltip("透视递减后的最小尺寸倍率，避免数量增加后变成零或负数。")]
+    [Min(0.01f)] public float selectedEggDisplayMinimumSize = 0.1f;
+    [Tooltip("所有小鸡的统一颜色倍率，与单独颜色及素材库颜色相乘。白色保留原色。")]
+    public Color selectedEggDisplayColor = Color.white;
+    [Tooltip("所有跟随小鸡的待机开关。关闭后身体静止，脚底位置和队列不变。")]
+    public bool selectedEggIdleEnabled = true;
+    [Tooltip("统一待机高度变化，世界单位。0 表示静止；单只小鸡仅在 Override Companion Idle 开启时使用独立幅度。")]
+    [Min(0f)] public float selectedEggFloatAmplitude = 0.08f;
+    [Tooltip("统一每秒呼吸次数。0 表示静止；单只小鸡仅在 Override Companion Idle 开启时使用独立速度。")]
+    [Min(0f)] public float selectedEggFloatFrequency = 0.8f;
+    public int selectedEggDisplaySortingOrder = 300;
 
     [Header("音频")]
     [InspectorName("音频控制器")]
@@ -112,6 +241,9 @@ public class MobileBounceGame : MonoBehaviour
     [InspectorName("鸡蛋半径")]
     [Tooltip("鸡蛋的半径；瞄准线预判宽度会自动使用这个数值的 2 倍。")]
     [Min(0.01f)] public float ballRadius = 0.16f;
+    [InspectorName("鸡蛋回到底部渐隐时间")]
+    [Tooltip("鸡蛋回到底部后淡出消失的秒数；设为 0 立即消失，不影响回合回收判定。")]
+    [Min(0f)] public float eggReturnFadeDuration = 0.18f;
     [InspectorName("每回合发射数量")]
     [Tooltip("每回合发射的鸡蛋数量。")]
     [Range(1, 20)]
@@ -202,7 +334,20 @@ public class MobileBounceGame : MonoBehaviour
     [InspectorName("射线结束颜色")]
     public Color aimLineEndColor = new Color(1f, 1f, 1f, 0.15f);
     [InspectorName("轨迹预览长度")]
-    [SerializeField] private float aimPreviewLength = 16f;
+    [SerializeField] private float aimPreviewLength = 20f;
+    [InspectorName("瞄准虚线长度")]
+    [Min(0.01f)] public float aimDashLength = 0.24f;
+    [InspectorName("瞄准虚线间隔")]
+    [Min(0.01f)] public float aimDashGap = 0.16f;
+    [InspectorName("瞄准线粗细")]
+    [Tooltip("椭圆虚线的高度，使用世界单位；仅影响外观，不改变鸡蛋碰撞预判宽度。")]
+    [Min(0.001f)] public float aimLineWidth = 0.055f;
+    [InspectorName("瞄准虚线流动速度")]
+    [Tooltip("每秒沿发射方向流动的世界距离，负数反向流动。")]
+    public float aimDashFlowSpeed = 0.35f;
+    public Shader aimDashedShader;
+    private Material aimDashMaterial;
+    private FixedAimDots fixedAimDots;
     [InspectorName("预览反弹次数")]
     [SerializeField] private int aimBounces = 2;
 
@@ -303,6 +448,13 @@ public class MobileBounceGame : MonoBehaviour
     [InspectorName("Boss 落地烟雾持续时间")]
     [Min(0.01f)]
     public float bossLandingEffectDuration = 0.45f;
+    [Header("全局难度与棋盘 适用于所有狐狸")]
+    [InspectorName("狐狸生命增长波次间隔")]
+    [Tooltip("每完成这些波次，所有非 Boss 狐狸生命提高一次。")]
+    [Min(1)] public int foxHealthIncreaseEveryWaves = 10;
+    [InspectorName("狐狸每阶段生命增长比例")]
+    [Tooltip("0.15 表示每阶段提高 15%，按阶段累乘。Boss 不受影响。")]
+    [Min(0f)] public float foxHealthIncreaseRatio = 0.15f;
     [InspectorName("难度提升间隔回合")]
     [Tooltip("每完成多少回合提升一次敌人数量和补充数量。")]
     [Min(1)]
@@ -310,15 +462,15 @@ public class MobileBounceGame : MonoBehaviour
     [InspectorName("补充敌人顶部行数")]
     [Tooltip("补充敌人只会出现在最上面的多少行。")]
     [Min(1)]
-    public int refillTopRows = 3;
+    [HideInInspector] public int refillTopRows = 3;
     [InspectorName("生成范围扩展间隔回合")]
     [Tooltip("每经过多少回合，敌人的生成范围向下扩展一排。")]
     [Min(1)]
-    public int enemySpawnExpansionEveryTurns = 3;
+    [HideInInspector] public int enemySpawnExpansionEveryTurns = 3;
     [InspectorName("生成范围最大行数")]
     [Tooltip("敌人生成区域总共最多占用多少排，不能超过这个数。")]
     [Range(0, 5)]
-    public int maxEnemySpawnRows = 5;
+    [HideInInspector] public int maxEnemySpawnRows = 5;
     [InspectorName("底部保留行数")]
     [Tooltip("从底部开始保留多少行作为玩家区域，不生成砖块。")]
     [Range(0, 9)]
@@ -339,6 +491,9 @@ public class MobileBounceGame : MonoBehaviour
     [InspectorName("关卡素材库")]
     [Tooltip("场景中的可编辑素材样例。运行时生成对象会读取这里的图片、颜色和缩放。")]
     public MobileBounceVisualLibrary visualLibrary;
+    [Header("普通狐狸 生成与战斗")]
+    [InspectorName("普通狐狸生成区域")]
+    public FoxSpawnRegion normalFoxSpawnRegion = new FoxSpawnRegion();
     [InspectorName("砖块最大生命")]
     [Min(1)]
     public int brickMaxHealth = 50;
@@ -377,6 +532,16 @@ public class MobileBounceGame : MonoBehaviour
     [Tooltip("宝箱打开动画结束后，等待多少秒再显示神器三选一。")]
     [Min(0f)]
     public float chestArtifactChoiceDelay = 0.5f;
+    [Header("鸟巢受击与破碎 Juice")]
+    [Min(0f)] public float nestShakeMinAmplitude = 0.025f;
+    [Min(0f)] public float nestShakeMaxAmplitude = 0.12f;
+    [Min(0f)] public float nestShakeDuration = 0.18f;
+    [Min(0f)] public float nestShakeFrequency = 28f;
+    [Min(0.01f)] public float nestBreakDuration = 0.45f;
+    [Min(0f)] public float nestBreakDistance = 0.65f;
+    [Range(0f, 0.3f)] public float nestCrackWidth = 0.08f;
+    [Min(1)] public int nestCrackSegments = 5;
+    public Shader nestFractureShader;
     [Header("回血药水")]
     [InspectorName("回血触发生命阈值")]
     [Tooltip("玩家生命低于此数值时，回合结束有概率生成回血药水。")]
@@ -415,6 +580,63 @@ public class MobileBounceGame : MonoBehaviour
     [InspectorName("狐狸尸体缩小时间")]
     [Min(0f)]
     public float enemyDeathShrinkDuration = 0.22f;
+    [Header("狐狸死亡击飞")]
+    [InspectorName("击飞初速度")]
+    [Min(0f)] public float foxDeathFlySpeed = 12f;
+    [InspectorName("击飞加速度")]
+    [Min(0f)] public float foxDeathFlyAcceleration = 4f;
+    [InspectorName("击飞旋转速度")]
+    public float foxDeathSpinSpeed = 1000f;
+    [InspectorName("击飞最长保留时间")]
+    [Min(0.1f)] public float foxDeathMaxFlightTime = 4f;
+    [InspectorName("击飞渐隐开始时间")]
+    [Min(0f)] public float foxDeathFadeDelay = 0.12f;
+    [InspectorName("击飞渐隐持续时间")]
+    [Tooltip("设为 0 时关闭渐隐，保留原来的飞出屏幕后移除。")]
+    [Min(0f)] public float foxDeathFadeDuration = 0.4f;
+    private readonly Dictionary<GameObject, Vector2> foxImpactDirections = new Dictionary<GameObject, Vector2>();
+    [Header("狐狸燃烧死亡 仅视觉")]
+    [InspectorName("蓝色方块消散时间")]
+    [Min(0.01f)] public float foxBurnDissolveDuration = 1.1f;
+    [InspectorName("蓝色方块大小")]
+    [Min(0.025f)] public float foxBurnBlockSize = 0.09f;
+    [InspectorName("蓝色方块上升速度")]
+    [Min(0f)] public float foxBurnBlockRiseSpeed = 0.65f;
+    [InspectorName("蓝色方块横向飘散")]
+    [Min(0f)] public float foxBurnBlockSpread = 0.2f;
+    [InspectorName("消散方块颜色")]
+    public Color foxBurnBlockColor = new Color(0.25f, 0.65f, 1f, 1f);
+    [Header("狐狸灼烧状态滤镜 仅精灵图")]
+    [InspectorName("灼烧彩虹循环颜色")]
+    public Color[] foxBurnRainbowColors =
+    {
+        Color.red, new Color(1f, 0.5f, 0f), Color.yellow, Color.green,
+        Color.blue, new Color(0.3f, 0f, 0.7f), new Color(0.65f, 0.15f, 1f)
+    };
+    [InspectorName("灼烧彩虹完整周期")]
+    [Tooltip("七种颜色完整循环一次所需的秒数。")]
+    [Min(0.1f)] public float foxBurnRainbowPeriod = 2.8f;
+    [InspectorName("彩虹颜色平滑过渡")]
+    public bool foxBurnRainbowSmooth = true;
+    [InspectorName("灼烧滤镜强度")]
+    [Range(0f, 1f)] public float foxBurnTintStrength = 0.75f;
+
+    public Color GetFoxBurnRainbowColor(float elapsed)
+    {
+        if (foxBurnRainbowColors == null || foxBurnRainbowColors.Length == 0) return Color.white;
+        float step = Mathf.Repeat(elapsed / Mathf.Max(0.1f, foxBurnRainbowPeriod), 1f) * foxBurnRainbowColors.Length;
+        int index = Mathf.FloorToInt(step);
+        Color current = foxBurnRainbowColors[index];
+        return foxBurnRainbowSmooth ? Color.Lerp(current,
+            foxBurnRainbowColors[(index + 1) % foxBurnRainbowColors.Length], step - index) : current;
+    }
+    private GameObject burningDamageTarget;
+
+    private void RecordFoxImpact(GameObject target, Vector2 direction)
+    {
+        if (target != null && IsFox(target) && direction.sqrMagnitude > 0.001f)
+            foxImpactDirections[target] = direction.normalized;
+    }
     [InspectorName("狐狸受击恢复等待")]
     [Tooltip("受击动画完成后，保持变形这么久再开始恢复。")]
     [Min(0f)]
@@ -425,6 +647,8 @@ public class MobileBounceGame : MonoBehaviour
     public float enemyHitRecoveryDuration = 0.1f;
 
     [Header("紫色射击敌人")]
+    [InspectorName("射击狐狸生成区域")]
+    public FoxSpawnRegion shooterFoxSpawnRegion = new FoxSpawnRegion();
     [InspectorName("射击敌人数量上限")]
     [Tooltip("场上最多同时存在的紫色射击敌人数。")]
     [Min(0)]
@@ -476,6 +700,8 @@ public class MobileBounceGame : MonoBehaviour
     public int shooterProjectileSortingOrder = 500;
 
     [Header("绿色冲刺敌人")]
+    [InspectorName("挖洞狐狸生成区域")]
+    public FoxSpawnRegion diggingFoxSpawnRegion = new FoxSpawnRegion();
     [InspectorName("冲刺敌人数量上限")]
     [Tooltip("场上最多同时存在的绿色冲刺敌人数。")]
     [Min(0)]
@@ -496,6 +722,8 @@ public class MobileBounceGame : MonoBehaviour
     public float diggingVisualFlipInterval = 0.2f;
 
     [Header("深蓝高血量敌人")]
+    [InspectorName("高血量狐狸生成区域")]
+    public FoxSpawnRegion tankFoxSpawnRegion = new FoxSpawnRegion();
     [InspectorName("高血量敌人数量上限")]
     [Tooltip("场上最多同时存在的深蓝高血量敌人数。")]
     [Min(0)]
@@ -534,7 +762,6 @@ public class MobileBounceGame : MonoBehaviour
     private int activeEnemyProjectiles;
     private int completedTurns;
     private readonly HashSet<GameObject> burningFoxes = new HashSet<GameObject>();
-    private readonly Dictionary<GameObject, Color> burningFoxOriginalColors = new Dictionary<GameObject, Color>();
     private readonly Dictionary<GameObject, GameObject> burningFlames = new Dictionary<GameObject, GameObject>();
     private readonly Dictionary<Transform, Coroutine> foxHitAnimations = new Dictionary<Transform, Coroutine>();
     private readonly Dictionary<Transform, Vector3> foxHitBaseScales = new Dictionary<Transform, Vector3>();
@@ -640,15 +867,25 @@ public class MobileBounceGame : MonoBehaviour
             canvasUI.ShowStartScreen(BeginGame);
     }
 
+    private bool returningToMainMenu;
+
+    public void ReturnToMainMenu()
+    {
+        if (returningToMainMenu || (!gameOver && !gameWon)) return;
+        returningToMainMenu = true;
+        StopAllCoroutines();
+        Time.timeScale = 1f;
+        // Reload the saved scene so every wave, projectile, upgrade and companion resets.
+        UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(gameObject.scene.path);
+    }
+
     public void BeginGame()
     {
         if (gameStarted)
             return;
-
-        gameStarted = true;
+        if (canvasUI != null) canvasUI.HideStartScreen();
         Time.timeScale = 1f;
-        if (canvasUI != null)
-            canvasUI.HideStartScreen();
+        gameStarted = true;
     }
 
     private void Update()
@@ -660,7 +897,7 @@ public class MobileBounceGame : MonoBehaviour
             Keyboard.current.zKey.isPressed &&
             Keyboard.current.xKey.isPressed &&
             Keyboard.current.cKey.isPressed;
-        if (artifactTestHotkeyPressed && !artifactTestHotkeyHeld && !gameOver)
+        if (artifactTestHotkeyPressed && !artifactTestHotkeyHeld && !gameOver && gameStarted)
             OpenArtifactTestMenu();
         artifactTestHotkeyHeld = artifactTestHotkeyPressed;
 
@@ -709,6 +946,7 @@ public class MobileBounceGame : MonoBehaviour
         if (pointerDown && validAim)
         {
             isAiming = true;
+            launcher.GetComponent<CreatureIdleFloat>()?.SetPlayerAimFacing(aim);
             SetAimVisible(true);
             DrawAimPreview(aim);
         }
@@ -728,6 +966,7 @@ public class MobileBounceGame : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (aimDashMaterial != null) Destroy(aimDashMaterial);
         if (Application.isPlaying)
             Time.timeScale = 1f;
     }
@@ -893,6 +1132,9 @@ public class MobileBounceGame : MonoBehaviour
 
         aimLine.positionCount = points.Count;
         aimLine.SetPositions(points.ToArray());
+        if (fixedAimDots != null)
+            fixedAimDots.Draw(points, aimDashLength, aimDashGap, aimLineWidth, aimDashFlowSpeed,
+                Time.unscaledTime, aimLineStartColor, aimLineEndColor);
 
         for (int i = 0; i < aimSegments.Count; i++)
         {
@@ -913,13 +1155,16 @@ public class MobileBounceGame : MonoBehaviour
 
     private void SetAimVisible(bool visible)
     {
-        aimLine.enabled = visible;
+        aimLine.enabled = false;
+        if (fixedAimDots != null) fixedAimDots.SetVisible(visible);
         for (int i = 0; i < aimSegments.Count; i++)
             aimSegments[i].SetActive(visible && i < aimLine.positionCount - 1);
     }
 
     private void Fire(Vector2 direction)
     {
+        if (launcher != null)
+            launcher.GetComponent<CreatureIdleFloat>()?.PlayPlayerFire();
         ResetGameTimeScale();
         returnedBalls = 0;
         firstReturnedX = launcherX;
@@ -949,7 +1194,7 @@ public class MobileBounceGame : MonoBehaviour
                 eggColor = new Color(1f, 0.65f, 0.8f);
             if (eggType == EggType.Split)
                 eggColor = new Color(1f, 0.45f, 0.75f);
-            GameObject ballObject = CreateCircle("Egg", ballRadius, eggColor, launcher.position + Vector3.up * 0.3f);
+            GameObject ballObject = CreateCircle("Egg", ballRadius, eggColor, launcher.position + Vector3.up * 0.3f, false);
             string eggTemplate = eggType == EggType.Fire ? "Fire Egg" :
                 eggType == EggType.Snow ? "Snow Egg" :
                 eggType == EggType.Iron ? "Iron Egg" :
@@ -957,8 +1202,12 @@ public class MobileBounceGame : MonoBehaviour
                 eggType == EggType.Sun ? "Sun Egg" :
                 eggType == EggType.Baby ? "Baby Egg" :
                 eggType == EggType.Split ? "Split Egg" : "Egg";
-            ApplyVisualTemplate(ballObject, eggTemplate, Vector3.one * ballRadius * 2f);
-            CreateEggVisualRoot(ballObject);
+            var projectileDefinition = canvasUI != null && eggType != EggType.Normal
+                ? canvasUI.GetArtifactDefinition(GetEggArtifactKey(eggType)) : null;
+            ApplyVisualTemplate(ballObject, eggTemplate, Vector3.one * ballRadius * 2f,
+                projectileDefinition != null ? projectileDefinition.projectileTemplate : null);
+            Transform eggArtwork = CreateEggVisualRoot(ballObject);
+            ApplyCompanionProjectileAppearance(eggArtwork, eggType);
             SpriteRenderer eggRenderer = ballObject.GetComponent<SpriteRenderer>();
             if (eggRenderer != null)
                 eggRenderer.sortingOrder = EggSortingOrder;
@@ -995,8 +1244,8 @@ public class MobileBounceGame : MonoBehaviour
                 if (returnedBalls == 0)
                     firstReturnedX = ball.transform.position.x;
                 returnedBalls++;
-                Destroy(ball.gameObject);
                 activeBalls.RemoveAt(i);
+                StartCoroutine(FadeReturnedEgg(ball));
             }
         }
 
@@ -1011,6 +1260,44 @@ public class MobileBounceGame : MonoBehaviour
             nextSpeedBoostTime = 0f;
             returnedBalls = 0;
         }
+    }
+
+    private IEnumerator FadeReturnedEgg(Ball ball)
+    {
+        // Finish gameplay immediately; only the remaining artwork fades out.
+        ball.enabled = false;
+        foreach (Collider2D eggCollider in ball.GetComponentsInChildren<Collider2D>(true))
+            eggCollider.enabled = false;
+        Rigidbody2D body = ball.GetComponent<Rigidbody2D>();
+        if (body != null)
+        {
+            body.linearVelocity = Vector2.zero;
+            body.angularVelocity = 0f;
+            body.simulated = false;
+        }
+
+        SpriteRenderer[] sprites = ball.GetComponentsInChildren<SpriteRenderer>(true);
+        Color[] originalColors = new Color[sprites.Length];
+        for (int i = 0; i < sprites.Length; i++)
+            originalColors[i] = sprites[i].color;
+
+        float duration = Mathf.Max(0f, eggReturnFadeDuration);
+        float elapsed = 0f;
+        while (ball != null && elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float opacity = 1f - Mathf.Clamp01(elapsed / duration);
+            for (int i = 0; i < sprites.Length; i++)
+            {
+                if (sprites[i] == null) continue;
+                Color color = originalColors[i];
+                color.a *= opacity;
+                sprites[i].color = color;
+            }
+            yield return null;
+        }
+        if (ball != null)
+            Destroy(ball.gameObject);
     }
 
     public void NotifyBallFinished(Ball ball)
@@ -1067,6 +1354,7 @@ public class MobileBounceGame : MonoBehaviour
     {
         isAdvancingTurn = true;
         yield return StartCoroutine(CleanupDefeatedFoxes());
+        UpdateExistingFoxWaveHealth();
 
         if (bossVictoryPending)
         {
@@ -1086,7 +1374,7 @@ public class MobileBounceGame : MonoBehaviour
         ShooterEnemy[] shooters = UnityEngine.Object.FindObjectsByType<ShooterEnemy>(FindObjectsSortMode.None);
         DashEnemy[] dashEnemies = UnityEngine.Object.FindObjectsByType<DashEnemy>(FindObjectsSortMode.None);
         TankEnemy[] tankEnemies = UnityEngine.Object.FindObjectsByType<TankEnemy>(FindObjectsSortMode.None);
-        bool removedBottomBrick = false;
+        HashSet<GameObject> escapedFoxes = new HashSet<GameObject>();
         Dictionary<Transform, Vector3> targetPositions = new Dictionary<Transform, Vector3>();
         Dictionary<Transform, Vector3> startPositions = new Dictionary<Transform, Vector3>();
         Dictionary<Transform, Vector3> startScales = new Dictionary<Transform, Vector3>();
@@ -1099,7 +1387,7 @@ public class MobileBounceGame : MonoBehaviour
             if (brick == null)
                 continue;
 
-            RegisterEnemyMovement(brick.transform, cellSize, 1, true, targetPositions, startPositions, startScales, jumpingEnemies, reservedTargetCells, ref removedBottomBrick);
+            RegisterEnemyMovement(brick.transform, cellSize, 1, true, targetPositions, startPositions, startScales, jumpingEnemies, reservedTargetCells);
         }
 
         for (int i = 0; i < shooters.Length; i++)
@@ -1108,7 +1396,7 @@ public class MobileBounceGame : MonoBehaviour
             if (shooter == null)
                 continue;
 
-            RegisterEnemyMovement(shooter.transform, cellSize, 1, true, targetPositions, startPositions, startScales, jumpingEnemies, reservedTargetCells, ref removedBottomBrick);
+            RegisterEnemyMovement(shooter.transform, cellSize, 1, true, targetPositions, startPositions, startScales, jumpingEnemies, reservedTargetCells);
         }
 
         for (int i = 0; i < dashEnemies.Length; i++)
@@ -1117,7 +1405,7 @@ public class MobileBounceGame : MonoBehaviour
             if (dashEnemy == null)
                 continue;
 
-            RegisterEnemyMovement(dashEnemy.transform, cellSize, 1, false, targetPositions, startPositions, startScales, jumpingEnemies, reservedTargetCells, ref removedBottomBrick);
+            RegisterEnemyMovement(dashEnemy.transform, cellSize, 1, false, targetPositions, startPositions, startScales, jumpingEnemies, reservedTargetCells);
         }
 
         for (int i = 0; i < dashEnemies.Length; i++)
@@ -1133,7 +1421,24 @@ public class MobileBounceGame : MonoBehaviour
             if (tankEnemy == null)
                 continue;
 
-            RegisterEnemyMovement(tankEnemy.transform, cellSize, 1, true, targetPositions, startPositions, startScales, jumpingEnemies, reservedTargetCells, ref removedBottomBrick);
+            RegisterEnemyMovement(tankEnemy.transform, cellSize, 1, true, targetPositions, startPositions, startScales, jumpingEnemies, reservedTargetCells);
+        }
+
+        // Start the attack from the current cell as soon as the planned move crosses the edge.
+        foreach (var pair in targetPositions)
+            if (pair.Key != null && WillFoxAttackFromPosition(pair.Value, cellSize))
+                escapedFoxes.Add(pair.Key.gameObject);
+        foreach (GameObject fox in escapedFoxes)
+        {
+            targetPositions.Remove(fox.transform);
+            SetDiggingVisual(fox.transform, false);
+        }
+        if (escapedFoxes.Count > 0)
+        {
+            yield return AnimateFoxAttacks(escapedFoxes);
+            escapedFoxes.Clear();
+            yield return null;
+            if (gameOver) { isAdvancingTurn = false; yield break; }
         }
 
         float duration = Mathf.Max(0f, enemyMoveDuration);
@@ -1203,10 +1508,24 @@ public class MobileBounceGame : MonoBehaviour
                 extraSteps++;
             }
 
+            if (WillFoxAttackFromPosition(targetPosition, cellSize))
+            {
+                escapedFoxes.Add(enemy.gameObject);
+                SetDiggingVisual(enemy, false);
+                continue;
+            }
             if (!IsInsideGridCell(targetPosition, cellSize) || IsOccupiedByEnemyOrChest(targetPosition, enemy))
                 targetPosition = startPosition;
             targetPosition = ReserveOrStayAtTarget(enemy, targetPosition, dashReservedTargetCells, cellSize);
             dashTargetPositions[enemy] = targetPosition;
+        }
+
+        if (escapedFoxes.Count > 0)
+        {
+            yield return AnimateFoxAttacks(escapedFoxes);
+            escapedFoxes.Clear();
+            yield return null;
+            if (gameOver) { isAdvancingTurn = false; yield break; }
         }
 
         float secondMoveDuration = Mathf.Max(0f, enemyMoveDuration);
@@ -1245,32 +1564,30 @@ public class MobileBounceGame : MonoBehaviour
             pair.Key.position = pair.Value;
             pair.Key.localScale = startScales[pair.Key];
             SetDiggingVisual(pair.Key, false);
-            if (IsEnemyFullyOutsideBoard(pair.Key, cellSize))
-                removedBottomBrick = true;
         }
 
         foreach (KeyValuePair<Transform, Vector3> pair in targetPositions)
         {
-            if (pair.Key != null && pair.Value.y - cellSize * 0.5f < minimumAimY)
+            if (pair.Key != null && IsEnemyFullyOutsideBoard(pair.Key, cellSize))
             {
-                pair.Key.position = pair.Value;
-                if (IsEnemyFullyOutsideBoard(pair.Key, cellSize))
-                    removedBottomBrick = true;
-                Destroy(pair.Key.gameObject);
+                escapedFoxes.Add(pair.Key.gameObject);
             }
         }
         foreach (KeyValuePair<Transform, Vector3> pair in dashTargetPositions)
         {
-            if (pair.Key != null && pair.Value.y - cellSize * 0.5f < minimumAimY)
+            if (pair.Key != null && IsEnemyFullyOutsideBoard(pair.Key, cellSize))
             {
-                if (IsEnemyFullyOutsideBoard(pair.Key, cellSize))
-                    removedBottomBrick = true;
-                Destroy(pair.Key.gameObject);
+                escapedFoxes.Add(pair.Key.gameObject);
             }
         }
 
-        if (removedBottomBrick)
-            LoseLife();
+        if (escapedFoxes.Count > 0)
+            yield return AnimateFoxAttacks(escapedFoxes);
+        if (gameOver)
+        {
+            isAdvancingTurn = false;
+            yield break;
+        }
 
         // 等待本回合移动和销毁真正完成，再重新扫描空格生成新狐狸。
         yield return null;
@@ -1287,7 +1604,82 @@ public class MobileBounceGame : MonoBehaviour
         isAdvancingTurn = false;
     }
 
-    private void RegisterEnemyMovement(Transform enemy, float cellSize, int movementCells, bool canJumpChest, Dictionary<Transform, Vector3> targetPositions, Dictionary<Transform, Vector3> startPositions, Dictionary<Transform, Vector3> startScales, HashSet<Transform> jumpingEnemies, HashSet<int> reservedTargetCells, ref bool removedBottomEnemy)
+    private IEnumerator AnimateFoxAttacks(HashSet<GameObject> escaped)
+    {
+        var starts = new Dictionary<GameObject, Vector3>();
+        var retreats = new Dictionary<GameObject, Vector3>();
+        var colors = new Dictionary<SpriteRenderer, Color>();
+        Vector3 impact = launcher != null ? launcher.position : new Vector3(launcherX, playerY, 0f);
+        foreach (GameObject fox in escaped)
+        {
+            if (fox == null || fox.GetComponent<BossEnemy>() != null || defeatedFoxes.Contains(fox)) continue;
+            attackingFoxes.Add(fox);
+            Coroutine hit;
+            if (foxHitAnimations.TryGetValue(fox.transform, out hit))
+            {
+                if (hit != null) StopCoroutine(hit);
+                foxHitAnimations.Remove(fox.transform);
+                foxHitBasePositions.Remove(fox.transform);
+                foxHitBaseScales.Remove(fox.transform);
+            }
+            foreach (Collider2D collider in fox.GetComponentsInChildren<Collider2D>()) collider.enabled = false;
+            starts[fox] = fox.transform.position;
+            Vector3 away = (fox.transform.position - impact).normalized;
+            if (away.sqrMagnitude < 0.001f) away = Vector3.up;
+            retreats[fox] = fox.transform.position + away * foxAttackRetreatDistance;
+            foreach (SpriteRenderer renderer in fox.GetComponentsInChildren<SpriteRenderer>(true)) colors[renderer] = renderer.color;
+        }
+        foreach (HealthBarFollower bar in UnityEngine.Object.FindObjectsByType<HealthBarFollower>(FindObjectsSortMode.None))
+            if (bar.Target != null && attackingFoxes.Contains(bar.Target.gameObject))
+            {
+                bar.gameObject.SetActive(false);
+                Destroy(bar.gameObject);
+            }
+        float elapsed = 0f;
+        while (elapsed < foxAttackRetreatDuration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / Mathf.Max(0.001f, foxAttackRetreatDuration));
+            foreach (var pair in starts) if (pair.Key != null)
+                pair.Key.transform.position = Vector3.Lerp(pair.Value, retreats[pair.Key], t * t * (3f - 2f * t));
+            yield return null;
+        }
+        if (starts.Count > 0) PlaySound(MobileBounceAudio.SoundEffect.FoxAttack);
+        elapsed = 0f;
+        while (elapsed < foxAttackDashDuration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / Mathf.Max(0.001f, foxAttackDashDuration));
+            foreach (var pair in retreats) if (pair.Key != null)
+                pair.Key.transform.position = Vector3.Lerp(pair.Value, impact, t * t);
+            yield return null;
+        }
+        foreach (var pair in starts)
+        {
+            if (pair.Key == null) continue;
+            pair.Key.transform.position = impact;
+            LoseLife(); // Each individual attacker still deals damage, independent of visual effects.
+        }
+        elapsed = 0f;
+        while (elapsed < foxAttackFadeDuration)
+        {
+            // Continue cleanup even when a lethal impact pauses the game.
+            elapsed += Time.unscaledDeltaTime;
+            float t = Mathf.Clamp01(elapsed / Mathf.Max(0.001f, foxAttackFadeDuration));
+            foreach (var pair in colors) if (pair.Key != null)
+            {
+                Color color = pair.Value; color.a *= 1f - t; pair.Key.color = color;
+            }
+            yield return null;
+        }
+        foreach (var pair in starts)
+        {
+            attackingFoxes.Remove(pair.Key);
+            if (pair.Key != null) Destroy(pair.Key);
+        }
+    }
+
+    private void RegisterEnemyMovement(Transform enemy, float cellSize, int movementCells, bool canJumpChest, Dictionary<Transform, Vector3> targetPositions, Dictionary<Transform, Vector3> startPositions, Dictionary<Transform, Vector3> startScales, HashSet<Transform> jumpingEnemies, HashSet<int> reservedTargetCells)
     {
         Vector3 startPosition = enemy.position;
         Vector3 targetPosition = startPosition + Vector3.down * cellSize * movementCells;
@@ -1361,7 +1753,13 @@ public class MobileBounceGame : MonoBehaviour
             return false;
 
         // 只有整个敌人的底边越过棋盘底边，才算真正离开地图。
-        return enemy.position.y - cellSize * 0.5f < minimumAimY;
+        return WillFoxAttackFromPosition(enemy.position, cellSize);
+    }
+
+    private bool WillFoxAttackFromPosition(Vector3 plannedPosition, float cellSize)
+    {
+        // A small tolerance prevents a bottom-row cell from attacking due to float rounding.
+        return plannedPosition.y - cellSize * 0.5f < minimumAimY - 0.001f;
     }
 
     private void LoseLife()
@@ -1398,14 +1796,39 @@ public class MobileBounceGame : MonoBehaviour
 
     private int GetCurrentEnemySpawnFirstRow()
     {
-        int expansionInterval = Mathf.Max(1, enemySpawnExpansionEveryTurns);
-        int expansionRows = Mathf.Max(0, completedTurns / expansionInterval);
-        int totalSpawnRows = Mathf.Min(Mathf.Min(gridRows, maxEnemySpawnRows), refillTopRows + expansionRows);
-        return Mathf.Max(0, gridRows - totalSpawnRows);
+        // Legacy call sites pass full bounds; each concrete spawn method applies its own region.
+        return 0;
+    }
+
+    private void GetFoxSpawnBounds(FoxSpawnRegion region, out int firstRow, out int lastRowExclusive)
+    {
+        region = region ?? new FoxSpawnRegion();
+        int topStart = Mathf.Clamp(Mathf.Min(region.firstRowFromTop, region.lastRowFromTop), 1, gridRows);
+        int topEnd = Mathf.Clamp(Mathf.Max(region.firstRowFromTop, region.lastRowFromTop), topStart, gridRows);
+        if (region.expandOverTurns)
+        {
+            int extension = completedTurns / Mathf.Max(1, region.expansionEveryTurns);
+            int deepest = Mathf.Clamp(region.deepestRowFromTop, topEnd, gridRows);
+            topEnd = Mathf.Min(deepest, topEnd + extension);
+        }
+        firstRow = gridRows - topEnd;
+        lastRowExclusive = gridRows - topStart + 1;
     }
 
     private void ApplyPlayerDamage(float damage)
     {
+        if (damage > 0f && currentLives > 0f && foxImpactScreenShakeEnabled && mainCamera != null)
+        {
+            CameraImpactJuice cameraJuice = mainCamera.GetComponent<CameraImpactJuice>();
+            if (cameraJuice == null) cameraJuice = mainCamera.gameObject.AddComponent<CameraImpactJuice>();
+            float strength = Mathf.Min(playerImpactScreenShakeMaxAmplitude, foxImpactScreenShakeAmplitude * damage);
+            cameraJuice.Play(strength, foxImpactScreenShakeDuration, foxImpactScreenShakeFrequency);
+        }
+        if (damage > 0f && currentLives > 0f && launcher != null)
+        {
+            CreatureIdleFloat visual = launcher.GetComponent<CreatureIdleFloat>();
+            if (visual != null) visual.PlayPlayerHit();
+        }
         if (damage > 0f && currentLives > 0f)
             PlaySound(MobileBounceAudio.SoundEffect.HenHit);
         currentLives = Mathf.Max(0f, currentLives - Mathf.Max(0f, damage));
@@ -1473,7 +1896,31 @@ public class MobileBounceGame : MonoBehaviour
 
     private int GetEnemyHealth(float healthMultiplier)
     {
-        return Mathf.Max(1, Mathf.RoundToInt(brickMaxHealth * Mathf.Max(0f, healthMultiplier)));
+        return Mathf.Max(1, Mathf.RoundToInt(brickMaxHealth * Mathf.Max(0f, healthMultiplier) * GetFoxWaveHealthMultiplier()));
+    }
+
+    private float appliedFoxWaveHealthMultiplier = 1f;
+
+    private float GetFoxWaveHealthMultiplier()
+    {
+        int stage = Mathf.Max(0, completedTurns) / Mathf.Max(1, foxHealthIncreaseEveryWaves);
+        return Mathf.Pow(1f + Mathf.Max(0f, foxHealthIncreaseRatio), stage);
+    }
+
+    private void UpdateExistingFoxWaveHealth()
+    {
+        float multiplier = GetFoxWaveHealthMultiplier();
+        if (Mathf.Approximately(multiplier, appliedFoxWaveHealthMultiplier)) return;
+        float factor = multiplier / Mathf.Max(0.001f, appliedFoxWaveHealthMultiplier);
+        foreach (Brick fox in UnityEngine.Object.FindObjectsByType<Brick>(FindObjectsSortMode.None))
+            if (!defeatedFoxes.Contains(fox.gameObject)) fox.ScaleWaveHealth(factor);
+        foreach (ShooterEnemy fox in UnityEngine.Object.FindObjectsByType<ShooterEnemy>(FindObjectsSortMode.None))
+            if (!defeatedFoxes.Contains(fox.gameObject)) fox.ScaleWaveHealth(factor);
+        foreach (DashEnemy fox in UnityEngine.Object.FindObjectsByType<DashEnemy>(FindObjectsSortMode.None))
+            if (!defeatedFoxes.Contains(fox.gameObject)) fox.ScaleWaveHealth(factor);
+        foreach (TankEnemy fox in UnityEngine.Object.FindObjectsByType<TankEnemy>(FindObjectsSortMode.None))
+            if (!defeatedFoxes.Contains(fox.gameObject)) fox.ScaleWaveHealth(factor);
+        appliedFoxWaveHealthMultiplier = multiplier;
     }
 
     private float GetPlayerDamageMultiplier()
@@ -2243,12 +2690,92 @@ public class MobileBounceGame : MonoBehaviour
         {
             ownedSpecialEggs.Insert(0, EggType.Split);
         }
+        ShowSelectedEggDisplay(artifactName);
         selectedArtifactMessage = "已获得神器：" + artifactName;
         showingArtifactChoices = false;
         showingArtifactTestMenu = false;
         if (canvasUI != null)
             canvasUI.HideArtifactPanel();
         Time.timeScale = pausedTimeScaleBeforeArtifact;
+    }
+
+    [Header("三选一图标跳到母鸡身侧 仅视觉")]
+    [InspectorName("图标跳跃时间")]
+    [Min(0.01f)] public float selectedEggArrivalDuration = 0.45f;
+    [InspectorName("图标跳跃高度")]
+    [Tooltip("抛物线高度，使用 Canvas 坐标单位；不影响小鸡的尺寸与排列。")]
+    [Min(0f)] public float selectedEggArrivalArcHeight = 100f;
+
+    private void ShowSelectedEggDisplay(string artifactName)
+    {
+        if (launcher == null)
+            return;
+        int slotIndex = launcher.GetComponentsInChildren<SelectedEggDisplay>(true).Length;
+        GameObject displayObject = new GameObject("Selected Egg Display " + (slotIndex + 1) + " " + artifactName);
+        displayObject.transform.SetParent(launcher, false);
+        SelectedEggDisplay display = displayObject.AddComponent<SelectedEggDisplay>();
+        Sprite sprite = null;
+        if (canvasUI != null && canvasUI.artifactDefinitions != null)
+            foreach (var definition in canvasUI.artifactDefinitions)
+                if (definition != null && definition.GameplayKey == artifactName)
+                    sprite = definition.icon;
+        string templateName = "Egg";
+        switch (artifactName)
+        {
+            case "火焰煎蛋": templateName = "Fire Egg"; break;
+            case "雪球鸡蛋": templateName = "Snow Egg"; break;
+            case "铁蛋": templateName = "Iron Egg"; break;
+            case "雷电鸡蛋": templateName = "Thunder Egg"; break;
+            case "太阳蛋": templateName = "Sun Egg"; break;
+            case "宝宝蛋": templateName = "Baby Egg"; break;
+            case "分裂鸡蛋": templateName = "Split Egg"; break;
+        }
+        Transform template = FindVisualTemplate(templateName);
+        SpriteRenderer source = template != null ? template.GetComponentInChildren<SpriteRenderer>(true) : null;
+        if (sprite == null && source != null)
+            sprite = source.sprite;
+        var companionDefinition = canvasUI != null ? canvasUI.GetArtifactDefinition(artifactName) : null;
+        display.Initialize(this, launcher, sprite, slotIndex, companionDefinition);
+        if (canvasUI != null)
+            canvasUI.FlySelectedIconTo(display, selectedEggArrivalDuration, selectedEggArrivalArcHeight);
+    }
+
+    private void ApplyCompanionProjectileAppearance(Transform artwork, EggType type)
+    {
+        if (artwork == null || canvasUI == null || type == EggType.Normal) return;
+        string key = GetEggArtifactKey(type);
+        var definition = canvasUI.GetArtifactDefinition(key);
+        SpriteRenderer renderer = artwork.GetComponent<SpriteRenderer>();
+        if (renderer == null) return;
+        SpriteRenderer template = definition.projectileTemplate != null
+            ? definition.projectileTemplate.GetComponentInChildren<SpriteRenderer>(true) : null;
+        if (definition.projectileSprite != null)
+        {
+            renderer.sprite = definition.projectileSprite;
+            renderer.color = definition.projectileColor;
+        }
+        else if (template != null)
+        {
+            renderer.sprite = template.sprite;
+            renderer.color = template.color * definition.projectileColor;
+        }
+        artwork.localScale = new Vector3(definition.projectileVisualScale.x, definition.projectileVisualScale.y, 1f);
+        artwork.localPosition = definition.projectileVisualOffset;
+    }
+
+    private static string GetEggArtifactKey(EggType type)
+    {
+        switch (type)
+        {
+            case EggType.Fire: return "火焰煎蛋";
+            case EggType.Snow: return "雪球鸡蛋";
+            case EggType.Iron: return "铁蛋";
+            case EggType.Lightning: return "雷电鸡蛋";
+            case EggType.Sun: return "太阳蛋";
+            case EggType.Baby: return "宝宝蛋";
+            case EggType.Split: return "分裂鸡蛋";
+            default: return "普通鸡蛋";
+        }
     }
 
     private bool IsFox(GameObject candidate)
@@ -2262,18 +2789,15 @@ public class MobileBounceGame : MonoBehaviour
 
     public void RegisterBurningFox(GameObject fox)
     {
-        if (!IsFox(fox))
+        if (!IsFox(fox) || defeatedFoxes.Contains(fox))
             return;
 
         if (!burningFoxes.Contains(fox))
         {
-            SpriteRenderer renderer = fox.GetComponent<SpriteRenderer>();
-            if (renderer != null)
-            {
-                burningFoxOriginalColors[fox] = renderer.color;
-                Color original = renderer.color;
-                renderer.color = new Color(original.r * 0.5f, original.g * 0.5f, original.b * 0.5f, original.a);
-            }
+            FoxBurnTint tint = fox.GetComponent<FoxBurnTint>();
+            if (tint == null) tint = fox.AddComponent<FoxBurnTint>();
+            tint.enabled = true;
+            tint.Initialize(this);
 
             GameObject flame = new GameObject("Burning Flame");
             flame.transform.SetParent(fox.transform, false);
@@ -2292,15 +2816,11 @@ public class MobileBounceGame : MonoBehaviour
 
     private void RestoreFoxColor(GameObject fox)
     {
-        if (fox != null && burningFoxOriginalColors.TryGetValue(fox, out Color original))
-        {
-            SpriteRenderer renderer = fox.GetComponent<SpriteRenderer>();
-            if (renderer != null)
-                renderer.color = original;
-        }
-
         if (fox != null)
-            burningFoxOriginalColors.Remove(fox);
+        {
+            FoxBurnTint tint = fox.GetComponent<FoxBurnTint>();
+            if (tint != null) tint.Clear();
+        }
 
         if (fox != null && burningFlames.TryGetValue(fox, out GameObject flame))
         {
@@ -2334,18 +2854,17 @@ public class MobileBounceGame : MonoBehaviour
             GameObject fox = burning[i];
             if (!IsFox(fox))
             {
-                if (fox != null)
-                    burningFoxOriginalColors.Remove(fox);
                 continue;
             }
 
             RestoreFoxColor(fox);
-            ApplyFoxDamage(fox, GetPlayerBaseDamage());
-            if (defeatedFoxes.Contains(fox))
+            if (defeatedFoxes.Contains(fox)) continue;
+            burningDamageTarget = fox;
+            try
             {
-                defeatedFoxes.Remove(fox);
-                StartCoroutine(AnimateFoxShrinkAndDestroy(fox));
+                ApplyFoxDamage(fox, GetPlayerBaseDamage());
             }
+            finally { burningDamageTarget = null; }
         }
     }
 
@@ -2480,6 +2999,7 @@ public class MobileBounceGame : MonoBehaviour
             GameObject chainedFox = nearbyFoxes[Random.Range(0, nearbyFoxes.Count)];
             int chainDamage = Mathf.Max(1, Mathf.RoundToInt(GetPlayerBaseDamage() * lightningDamageMultiplier));
             CreateThunderArcEffect(sourceFox.transform.position, chainedFox.transform.position);
+            PlaySound(MobileBounceAudio.SoundEffect.ThunderChain);
             ApplyFoxDamage(chainedFox, chainDamage);
         }
     }
@@ -2560,6 +3080,7 @@ public class MobileBounceGame : MonoBehaviour
         float gridTop = gridBottom + cellSize * gridRows;
         float beamHeight = Mathf.Max(cellSize, gridTop - gridBottom);
         CreateSunlightEffect(sourceX, gridBottom + beamHeight * 0.5f, beamHeight, beamWidth);
+        PlaySound(MobileBounceAudio.SoundEffect.SunLaser);
 
         int sunlightDamage = Mathf.Max(1, Mathf.RoundToInt(GetPlayerBaseDamage() * sunlightDamageMultiplier));
         ApplySunlightDamage(sourceX, beamWidth, gridBottom, gridTop, sunlightDamage);
@@ -2661,6 +3182,9 @@ public class MobileBounceGame : MonoBehaviour
         if (!IsFox(fox) || defeatedFoxes.Contains(fox))
             return;
 
+        RestoreFoxColor(fox);
+        burningFoxes.Remove(fox);
+
         PlaySound(MobileBounceAudio.SoundEffect.FoxDead);
 
         bool defeatedBoss = fox.GetComponent<BossEnemy>() != null;
@@ -2675,11 +3199,15 @@ public class MobileBounceGame : MonoBehaviour
 
         defeatedFoxes.Add(fox);
 
-        // 死亡后立即停止受击弹跳恢复，避免恢复协程把死亡压扁动画覆盖回原比例。
+        // Stop hit recovery before starting the independent death flight.
         Transform foxTransform = fox.transform;
         if (foxHitAnimations.TryGetValue(foxTransform, out Coroutine hitAnimation) && hitAnimation != null)
             StopCoroutine(hitAnimation);
         foxHitAnimations.Remove(foxTransform);
+        if (foxHitBaseScales.TryGetValue(foxTransform, out Vector3 restingScale))
+            foxTransform.localScale = restingScale;
+        if (foxHitBasePositions.TryGetValue(foxTransform, out Vector3 restingPosition))
+            foxTransform.localPosition = restingPosition;
         foxHitBaseScales.Remove(foxTransform);
         foxHitBasePositions.Remove(foxTransform);
 
@@ -2690,10 +3218,7 @@ public class MobileBounceGame : MonoBehaviour
         SpriteRenderer renderer = fox.GetComponent<SpriteRenderer>();
         if (renderer != null)
         {
-            Color color = renderer.color;
-            renderer.color = new Color(color.r * 0.45f, color.g * 0.45f, color.b * 0.45f, color.a);
-            // 鸡蛋使用默认图层，死亡狐狸放到鸡蛋下面，避免尸体盖住鸡蛋。
-            renderer.sortingOrder = -1;
+            renderer.sortingOrder = EggSortingOrder - 1;
         }
 
         SpriteRenderer[] childRenderers = fox.GetComponentsInChildren<SpriteRenderer>(true);
@@ -2702,20 +3227,35 @@ public class MobileBounceGame : MonoBehaviour
             if (childRenderers[i] == null || childRenderers[i] == renderer)
                 continue;
 
-            // 保留素材库中敌人自定义的子造型，让它们跟随根节点一起压扁和缩小；只隐藏死亡后的血条。
+            // Keep custom artwork, but hide all legacy child health bars.
             if (childRenderers[i].gameObject.name.Contains("Health Bar"))
             {
                 childRenderers[i].enabled = false;
                 continue;
             }
 
-            Color childColor = childRenderers[i].color;
-            childRenderers[i].color = new Color(childColor.r * 0.45f, childColor.g * 0.45f, childColor.b * 0.45f, childColor.a);
-            childRenderers[i].sortingOrder = -1;
+            childRenderers[i].sortingOrder = EggSortingOrder - 1;
         }
 
-        Vector3 scale = fox.transform.localScale;
-        StartCoroutine(AnimateFoxSquash(fox, scale, fox.transform.position));
+        foreach (Collider2D part in fox.GetComponentsInChildren<Collider2D>(true))
+            part.enabled = false;
+        foreach (HealthBarFollower bar in UnityEngine.Object.FindObjectsByType<HealthBarFollower>(FindObjectsSortMode.None))
+            if (bar.Target == fox.transform)
+            {
+                bar.gameObject.SetActive(false);
+                Destroy(bar.gameObject);
+            }
+        Vector2 flightDirection = foxImpactDirections.TryGetValue(fox, out Vector2 incoming) ? incoming : Vector2.up;
+        foxImpactDirections.Remove(fox);
+        if (burningDamageTarget == fox)
+        {
+            fox.AddComponent<FoxBurnDeath>().Initialize(foxBurnBlockColor, foxBurnBlockSize,
+                foxBurnDissolveDuration, foxBurnBlockRiseSpeed, foxBurnBlockSpread);
+            return;
+        }
+        fox.AddComponent<FoxDeathFlight>().Initialize(flightDirection, foxDeathFlySpeed,
+            foxDeathFlyAcceleration, foxDeathSpinSpeed, foxDeathMaxFlightTime,
+            foxDeathFadeDelay, foxDeathFadeDuration);
     }
 
     private void DefeatAllRemainingEnemies()
@@ -2780,6 +3320,8 @@ public class MobileBounceGame : MonoBehaviour
     {
         float duration = Mathf.Max(0f, enemyDeathShrinkDuration);
         List<GameObject> corpses = new List<GameObject>(defeatedFoxes);
+        corpses.RemoveAll(corpse => corpse != null && (corpse.GetComponent<FoxDeathFlight>() != null
+            || corpse.GetComponent<FoxBurnDeath>() != null));
         Dictionary<GameObject, Vector3> startScales = new Dictionary<GameObject, Vector3>();
         Dictionary<GameObject, Vector3> startPositions = new Dictionary<GameObject, Vector3>();
         for (int i = 0; i < corpses.Count; i++)
@@ -2814,7 +3356,7 @@ public class MobileBounceGame : MonoBehaviour
             if (corpses[i] != null)
                 Destroy(corpses[i]);
         }
-        defeatedFoxes.Clear();
+        defeatedFoxes.RemoveAll(corpse => corpse == null || corpses.Contains(corpse));
     }
 
     private IEnumerator AnimateFoxShrinkAndDestroy(GameObject fox)
@@ -2914,9 +3456,15 @@ public class MobileBounceGame : MonoBehaviour
     {
         GameObject lineObject = new GameObject("Aim Trajectory");
         aimLine = lineObject.AddComponent<LineRenderer>();
-        aimLine.material = new Material(Shader.Find("Sprites/Default"));
-        aimLine.startWidth = 0.045f;
-        aimLine.endWidth = 0.035f;
+        Shader dashShader = aimDashedShader != null ? aimDashedShader : Shader.Find("Breakout/FlowingAimLine");
+        aimDashMaterial = new Material(dashShader != null ? dashShader : Shader.Find("Sprites/Default"));
+        aimLine.sharedMaterial = aimDashMaterial;
+        aimDashMaterial.SetFloat("_FixedDots", 1f);
+        fixedAimDots = lineObject.AddComponent<FixedAimDots>();
+        fixedAimDots.Initialize(aimDashMaterial);
+        aimLine.textureMode = LineTextureMode.Tile;
+        aimLine.startWidth = aimLineWidth;
+        aimLine.endWidth = aimLineWidth;
         aimLine.sortingOrder = 100;
         aimLine.numCapVertices = 4;
         aimLine.positionCount = 0;
@@ -2924,18 +3472,7 @@ public class MobileBounceGame : MonoBehaviour
         aimLine.enabled = false;
         ApplyAimLineStyle();
 
-        for (int i = 0; i < aimBounces + 1; i++)
-        {
-            GameObject segment = new GameObject("Aim Segment " + i);
-            segment.transform.SetParent(lineObject.transform);
-            SpriteRenderer renderer = segment.AddComponent<SpriteRenderer>();
-            // 贴图保持纯白，颜色完全由 Inspector 的射线颜色控制，避免白色乘上蓝色贴图后仍然发蓝。
-            renderer.sprite = CreateSprite(Color.white);
-            renderer.sortingOrder = 101;
-            segment.SetActive(false);
-            aimSegments.Add(segment);
-            aimSegmentRenderers.Add(renderer);
-        }
+        // No solid sprite overlays: these would fill the transparent dash gaps.
     }
 
     private void ApplyAimLineStyle()
@@ -2945,6 +3482,17 @@ public class MobileBounceGame : MonoBehaviour
 
         aimLine.startColor = aimLineStartColor;
         aimLine.endColor = aimLineEndColor;
+        aimLine.startWidth = Mathf.Max(0.001f, aimLineWidth);
+        aimLine.endWidth = Mathf.Max(0.001f, aimLineWidth);
+        if (aimDashMaterial != null)
+        {
+            float dash = Mathf.Max(0.01f, aimDashLength);
+            float period = dash + Mathf.Max(0.01f, aimDashGap);
+            float ratio = dash / period;
+            aimDashMaterial.SetFloat("_DashRatio", ratio);
+            aimDashMaterial.mainTextureScale = new Vector2(1f / period, 1f);
+            aimDashMaterial.mainTextureOffset = new Vector2(-Time.unscaledTime * aimDashFlowSpeed / period, 0f);
+        }
         for (int i = 0; i < aimSegmentRenderers.Count; i++)
         {
             SpriteRenderer renderer = aimSegmentRenderers[i];
@@ -3212,6 +3760,8 @@ public class MobileBounceGame : MonoBehaviour
         if (count <= 0 || gridColumns <= 0 || gridRows <= 0)
             return;
 
+        GetFoxSpawnBounds(shooterFoxSpawnRegion, out firstRow, out lastRowExclusive);
+
         float cellSize = GetGridCellSize();
         float gridLeft = -boardHalfWidth;
         float gridBottom = GetEffectiveGridBottomY();
@@ -3276,6 +3826,8 @@ public class MobileBounceGame : MonoBehaviour
     {
         if (count <= 0 || gridColumns <= 0 || gridRows <= 0)
             return;
+
+        GetFoxSpawnBounds(diggingFoxSpawnRegion, out firstRow, out lastRowExclusive);
 
         float cellSize = GetGridCellSize();
         float gridLeft = -boardHalfWidth;
@@ -3360,6 +3912,8 @@ public class MobileBounceGame : MonoBehaviour
     {
         if (count <= 0 || gridColumns <= 0 || gridRows <= 0)
             return;
+
+        GetFoxSpawnBounds(tankFoxSpawnRegion, out firstRow, out lastRowExclusive);
 
         float cellSize = GetGridCellSize();
         float gridLeft = -boardHalfWidth;
@@ -3586,6 +4140,8 @@ public class MobileBounceGame : MonoBehaviour
         if (count <= 0 || gridColumns <= 0 || gridRows <= 0)
             return;
 
+        GetFoxSpawnBounds(normalFoxSpawnRegion, out firstRow, out lastRowExclusive);
+
         float cellSize = GetGridCellSize();
         float gridLeft = -boardHalfWidth;
         float effectiveGridBottomY = GetEffectiveGridBottomY();
@@ -3696,7 +4252,7 @@ public class MobileBounceGame : MonoBehaviour
         float collisionSize = cellSize + brickColliderPadding;
         brickCollider.size = new Vector2(collisionSize, collisionSize);
         Brick brickComponent = brick.AddComponent<Brick>();
-        brickComponent.Initialize(this, brickMaxHealth, brickDamagePerHit, brickVisualSize);
+        brickComponent.Initialize(this, GetEnemyHealth(1f), brickDamagePerHit, brickVisualSize);
         PlaySound(MobileBounceAudio.SoundEffect.FoxPop);
         StartCoroutine(AnimateBrickSpawn(brick));
     }
@@ -3875,16 +4431,21 @@ public class MobileBounceGame : MonoBehaviour
         SpriteRenderer renderer = objectToCreate.AddComponent<SpriteRenderer>();
         renderer.sprite = CreateSprite(color);
         ApplyVisualTemplate(objectToCreate, name, new Vector3(size.x, size.y, 1f));
+        if (name == "Player" || name == "Brick" || name == "Normal Enemy" ||
+            name == "Shooter Enemy" || name == "Dash Enemy" || name == "Tank Enemy" || name == "Boss")
+            objectToCreate.AddComponent<CreatureIdleFloat>().Initialize(this);
         return objectToCreate;
     }
 
-    private GameObject CreateCircle(string name, float radius, Color color, Vector2 position)
+    private GameObject CreateCircle(string name, float radius, Color color, Vector2 position, bool applyTemplate = true)
     {
         GameObject objectToCreate = new GameObject(name);
         objectToCreate.transform.position = position;
         SpriteRenderer renderer = objectToCreate.AddComponent<SpriteRenderer>();
         renderer.sprite = CreateCircleSprite(color);
-        ApplyVisualTemplate(objectToCreate, name, Vector3.one * radius * 2f);
+        objectToCreate.transform.localScale = Vector3.one * radius * 2f;
+        if (applyTemplate)
+            ApplyVisualTemplate(objectToCreate, name, Vector3.one * radius * 2f);
         BoxCollider2D collider = objectToCreate.AddComponent<BoxCollider2D>();
         collider.size = Vector2.one;
         return objectToCreate;
@@ -3978,6 +4539,7 @@ public class MobileBounceGame : MonoBehaviour
 
     private void CreateIronHitEffect(Vector2 position, Vector2 backwardDirection)
     {
+        PlaySound(MobileBounceAudio.SoundEffect.IronEggBounce);
         // 这是以实际撞击点为中心的穿透冲击环，不再从铁蛋后方飞出。
         int shardCount = 8;
         float angleOffset = backwardDirection.sqrMagnitude > 0.001f
@@ -4049,6 +4611,7 @@ public class MobileBounceGame : MonoBehaviour
         Collider2D sourceCollider = sourceEnemy != null ? sourceEnemy.GetComponent<Collider2D>() : null;
 
         CreateSplitBurstEffect(position);
+        PlaySound(MobileBounceAudio.SoundEffect.SplitEggSplit);
         for (int i = 0; i < angles.Length; i++)
         {
             Vector2 splitDirection = Quaternion.Euler(0f, 0f, angles[i]) * baseDirection;
@@ -4056,7 +4619,6 @@ public class MobileBounceGame : MonoBehaviour
             Vector2 velocity = splitDirection * splitSpeed;
             Color splitColor = i == 0 ? new Color(0.25f, 0.85f, 1f) : new Color(1f, 0.72f, 0.18f);
             GameObject splitObject = CreateCircle(visualTemplates[i], splitRadius, splitColor, position);
-            ApplyVisualTemplate(splitObject, visualTemplates[i], Vector3.one * splitRadius * 2f);
             CreateEggVisualRoot(splitObject);
             SpriteRenderer renderer = splitObject.GetComponent<SpriteRenderer>();
             if (renderer != null)
@@ -4223,7 +4785,7 @@ public class MobileBounceGame : MonoBehaviour
         return template != null ? template.localScale : fallback;
     }
 
-    private void ApplyVisualTemplate(GameObject target, string templateName, Vector3 baseScale)
+    private void ApplyVisualTemplate(GameObject target, string templateName, Vector3 baseScale, Transform explicitTemplate = null)
     {
         if (templateName.Contains("Chest Health Bar Background"))
             templateName = "Chest Health Bar Background";
@@ -4234,7 +4796,7 @@ public class MobileBounceGame : MonoBehaviour
         else if (templateName.Contains("Health Bar Fill"))
             templateName = "Health Bar Fill";
 
-        Transform template = FindVisualTemplate(templateName);
+        Transform template = explicitTemplate != null ? explicitTemplate : FindVisualTemplate(templateName);
         if (template == null)
         {
             target.transform.localScale = baseScale;
@@ -4421,6 +4983,8 @@ public class MobileBounceGame : MonoBehaviour
                 previousVelocity = body.linearVelocity;
                 if (visualRoot != null)
                     visualRoot.up = body.linearVelocity.normalized;
+                if (IsIronEgg)
+                    CheckIronPenetration(body);
             }
 
             if (ignoredSpawnCollider != null)
@@ -4446,25 +5010,73 @@ public class MobileBounceGame : MonoBehaviour
             return Mathf.Max(1, Mathf.RoundToInt(baseDamage * owner.GetPlayerDamageMultiplier() * multiplier));
         }
 
+        public int GetImpactDamage(int baseDamage, GameObject target)
+        {
+            owner.RecordFoxImpact(target, previousVelocity);
+            return GetDamageAmount(baseDamage);
+        }
+
+        private GameObject GetIronTarget(Collider2D collider)
+        {
+            if (collider == null) return null;
+            Transform part = collider.transform;
+            while (part != null)
+            {
+                if (owner.IsFox(part.gameObject) || part.GetComponent<Chest>() != null || part.GetComponent<HealthPotion>() != null)
+                    return part.gameObject;
+                part = part.parent;
+            }
+            return null;
+        }
+
+        private void CheckIronPenetration(Rigidbody2D body)
+        {
+            if (owner == null || owner.gameOver) return;
+            Collider2D own = GetComponent<Collider2D>();
+            if (own == null) return;
+            Vector2 direction = body.linearVelocity.normalized;
+            float distance = body.linearVelocity.magnitude * Time.fixedDeltaTime;
+            Bounds bounds = own.bounds;
+            RaycastHit2D[] hits = Physics2D.BoxCastAll(bounds.center, bounds.size, 0f, direction, distance);
+            float wallDistance = distance;
+            foreach (RaycastHit2D hit in hits)
+                if (hit.collider != null && !hit.collider.isTrigger && hit.collider != own
+                    && hit.collider.gameObject.name.Contains("Wall"))
+                    wallDistance = Mathf.Min(wallDistance, hit.distance);
+            HashSet<GameObject> encountered = new HashSet<GameObject>();
+            foreach (RaycastHit2D hit in hits)
+            {
+                if (hit.distance > wallDistance + 0.001f) continue;
+                GameObject target = GetIronTarget(hit.collider);
+                if (target == null || owner.defeatedFoxes.Contains(target)) continue;
+                encountered.Add(target);
+                // Ignore before the physics step, so penetrable targets cannot reverse velocity.
+                foreach (Collider2D targetCollider in target.GetComponentsInChildren<Collider2D>())
+                    Physics2D.IgnoreCollision(own, targetCollider, true);
+                if (ApplyIronDamage(target))
+                {
+                    owner.CreateIronHitEffect(hit.point - direction * 0.08f, -direction);
+                }
+            }
+            // Deduplicate while crossing, but permit a new hit after leaving and returning.
+            ironHitTargets.IntersectWith(encountered);
+        }
+
         private void OnCollisionEnter2D(Collision2D collision)
         {
             if (owner == null)
                 return;
 
-            // 当前确认规则：所有鸡蛋命中或反弹使用同一个通用鸡蛋音效。
-            owner.PlaySound(MobileBounceAudio.SoundEffect.EggBounce);
-
-            if (eggType == EggType.Iron &&
-                (owner.IsFox(collision.gameObject) ||
-                 collision.gameObject.GetComponent<Chest>() != null ||
-                 collision.gameObject.GetComponent<HealthPotion>() != null))
+            GameObject ironTarget = IsIronEgg ? GetIronTarget(collision.collider) : null;
+            if (ironTarget != null)
             {
-                ApplyIronDamage(collision.gameObject);
+                bool damaged = ApplyIronDamage(ironTarget);
                 Vector2 travelDirection = previousVelocity.sqrMagnitude > 0.001f
                     ? previousVelocity.normalized
                     : (Vector2)transform.up;
                 Vector2 impactPoint = collision.GetContact(0).point - travelDirection * 0.08f;
-                owner.CreateIronHitEffect(impactPoint, -travelDirection);
+                if (damaged)
+                    owner.CreateIronHitEffect(impactPoint, -travelDirection);
 
                 Collider2D ownCollider = GetComponent<Collider2D>();
                 if (ownCollider != null && collision.collider != null)
@@ -4472,9 +5084,21 @@ public class MobileBounceGame : MonoBehaviour
 
                 Rigidbody2D ironBody = GetComponent<Rigidbody2D>();
                 if (ironBody != null && previousVelocity.sqrMagnitude > 0.001f)
-                    ironBody.linearVelocity = previousVelocity.normalized * ironBody.linearVelocity.magnitude;
+                    ironBody.linearVelocity = previousVelocity;
                 return;
             }
+
+            // Walls use the common bounce; object hits use each egg's assigned sound.
+            bool hitObject = GetIronTarget(collision.collider) != null;
+            MobileBounceAudio.SoundEffect impact = MobileBounceAudio.SoundEffect.EggBounce;
+            if (hitObject)
+            {
+                if (eggType == EggType.Fire) impact = MobileBounceAudio.SoundEffect.FireEggBounce;
+                else if (eggType == EggType.Snow) impact = MobileBounceAudio.SoundEffect.SnowEggBounce;
+                else if (eggType == EggType.Lightning) impact = MobileBounceAudio.SoundEffect.ThunderEggBounce;
+                else if (eggType == EggType.Baby) impact = MobileBounceAudio.SoundEffect.BabyEggBounce;
+            }
+            owner.PlaySound(impact);
 
             bool hitBoss = collision.gameObject.GetComponent<BossEnemy>() != null;
 
@@ -4490,22 +5114,6 @@ public class MobileBounceGame : MonoBehaviour
                 return;
             }
 
-            if (owner.IsFox(collision.gameObject) && eggType == EggType.Iron)
-            {
-                Vector2 travelDirection = previousVelocity.sqrMagnitude > 0.001f
-                    ? previousVelocity.normalized
-                    : (Vector2)transform.up;
-                Vector2 impactPoint = collision.GetContact(0).point - travelDirection * 0.08f;
-                owner.CreateIronHitEffect(impactPoint, -travelDirection);
-                Collider2D ownCollider = GetComponent<Collider2D>();
-                if (ownCollider != null && collision.collider != null)
-                    Physics2D.IgnoreCollision(ownCollider, collision.collider, true);
-
-                Rigidbody2D body = GetComponent<Rigidbody2D>();
-                if (body != null && previousVelocity.sqrMagnitude > 0.001f)
-                    body.linearVelocity = previousVelocity.normalized * body.linearVelocity.magnitude;
-                return;
-            }
 
             if (owner.IsFox(collision.gameObject) && !hitBoss && eggType == EggType.Lightning)
                 owner.ApplyLightningChain(collision.gameObject);
@@ -4531,22 +5139,31 @@ public class MobileBounceGame : MonoBehaviour
             }
         }
 
-        private void ApplyIronDamage(GameObject target)
+        private bool ApplyIronDamage(GameObject target)
         {
             if (target == null || !ironHitTargets.Add(target))
-                return;
+                return false;
 
             if (owner.IsFox(target))
-                owner.ApplyFoxDamage(target, GetDamageAmount(owner.brickDamagePerHit));
+                owner.ApplyFoxDamage(target, GetImpactDamage(owner.brickDamagePerHit, target));
             else if (target.TryGetComponent<Chest>(out Chest chest))
                 chest.TakeIronDamage(GetDamageAmount(owner.chestDamagePerHit));
             else if (target.TryGetComponent<HealthPotion>(out HealthPotion potion))
                 potion.TakeIronDamage(GetDamageAmount(owner.healthPotionDamagePerHit));
+            return true;
         }
     }
 
     public class Brick : MonoBehaviour
     {
+        public float HealthRatio => Mathf.Clamp01((float)currentHealth / Mathf.Max(1, maxHealth));
+        public void ScaleWaveHealth(float factor)
+        {
+            float ratio = (float)currentHealth / Mathf.Max(1, maxHealth);
+            maxHealth = Mathf.Max(1, Mathf.RoundToInt(maxHealth * factor));
+            currentHealth = Mathf.Clamp(Mathf.RoundToInt(maxHealth * ratio), 1, maxHealth);
+            UpdateHealthBar();
+        }
         private MobileBounceGame owner;
         private int maxHealth;
         private int currentHealth;
@@ -4568,7 +5185,7 @@ public class MobileBounceGame : MonoBehaviour
         {
             Ball ball = collision.gameObject.GetComponent<Ball>();
             if (ball != null && !ball.IsIronEgg)
-                TakeDamage(ball.GetDamageAmount(damagePerHit));
+                TakeDamage(ball.GetImpactDamage(damagePerHit, gameObject));
         }
 
         public void TakeDamage(int damage)
@@ -4630,6 +5247,8 @@ public class MobileBounceGame : MonoBehaviour
 
     public class Chest : MonoBehaviour
     {
+        private NestJuice nestJuice;
+        private int initialHealth;
         private MobileBounceGame owner;
         private int currentHealth;
         private int damagePerHit;
@@ -4641,6 +5260,9 @@ public class MobileBounceGame : MonoBehaviour
         {
             owner = game;
             currentHealth = Mathf.Max(1, health);
+            initialHealth = currentHealth;
+            nestJuice = gameObject.AddComponent<NestJuice>();
+            nestJuice.Initialize(game);
             damagePerHit = Mathf.Max(1, damage);
             barWidth = 1f;
             healthFill = owner != null ? owner.CreateHealthBarWidget(transform, "Chest Health Bar", "Chest Health Bar", owner.GetStandardHealthBarWorldWidth(), true) : null;
@@ -4657,7 +5279,7 @@ public class MobileBounceGame : MonoBehaviour
 
             currentHealth -= damagePerHit;
             if (currentHealth > 0 && owner != null)
-                owner.PlayObjectHitAnimation(gameObject);
+                nestJuice.Hit((float)currentHealth / initialHealth);
             UpdateHealthBar();
             if (currentHealth <= 0)
             {
@@ -4677,7 +5299,7 @@ public class MobileBounceGame : MonoBehaviour
 
             currentHealth -= Mathf.Max(1, damage);
             if (currentHealth > 0 && owner != null)
-                owner.PlayObjectHitAnimation(gameObject);
+                nestJuice.Hit((float)currentHealth / initialHealth);
             UpdateHealthBar();
             if (currentHealth <= 0)
             {
@@ -4694,25 +5316,8 @@ public class MobileBounceGame : MonoBehaviour
         {
             if (owner != null)
                 owner.PlaySound(MobileBounceAudio.SoundEffect.BoxCrash);
-            Vector3 startPosition = transform.position;
-            Vector3 targetScale = transform.localScale;
-            float duration = 0.45f;
-            float elapsed = 0f;
-            while (elapsed < duration)
-            {
-                elapsed += Time.unscaledDeltaTime;
-                float t = Mathf.Clamp01(elapsed / duration);
-                float bounce = Mathf.Sin(t * Mathf.PI);
-                transform.position = startPosition + Vector3.up * (bounce * 0.28f);
-                transform.localScale = new Vector3(
-                    targetScale.x * (1f + bounce * 0.16f),
-                    targetScale.y * (1f - bounce * 0.2f),
-                    targetScale.z);
-                yield return null;
-            }
-
-            transform.position = startPosition;
-            transform.localScale = targetScale;
+            if (nestJuice != null)
+                yield return nestJuice.BreakApart();
             if (owner != null)
             {
                 float choiceDelay = Mathf.Max(0f, owner.chestArtifactChoiceDelay);
@@ -4793,7 +5398,7 @@ public class MobileBounceGame : MonoBehaviour
 
             Ball ball = collision.gameObject.GetComponent<Ball>();
             if (ball != null && !ball.IsIronEgg)
-                TakeDamage(ball.GetDamageAmount(damagePerHit));
+                TakeDamage(ball.GetImpactDamage(damagePerHit, gameObject));
         }
 
         public void TakeIronDamage(int damage)
@@ -4894,6 +5499,14 @@ public class MobileBounceGame : MonoBehaviour
 
     public class ShooterEnemy : MonoBehaviour
     {
+        public float HealthRatio => Mathf.Clamp01((float)currentHealth / Mathf.Max(1, maxHealth));
+        public void ScaleWaveHealth(float factor)
+        {
+            float ratio = (float)currentHealth / Mathf.Max(1, maxHealth);
+            maxHealth = Mathf.Max(1, Mathf.RoundToInt(maxHealth * factor));
+            currentHealth = Mathf.Clamp(Mathf.RoundToInt(maxHealth * ratio), 1, maxHealth);
+            UpdateHealthBar();
+        }
         private MobileBounceGame owner;
         private int maxHealth;
         private int currentHealth;
@@ -4941,7 +5554,7 @@ public class MobileBounceGame : MonoBehaviour
         {
             Ball ball = collision.gameObject.GetComponent<Ball>();
             if (ball != null && !ball.IsIronEgg)
-                TakeDamage(ball.GetDamageAmount(damagePerHit));
+                TakeDamage(ball.GetImpactDamage(damagePerHit, gameObject));
         }
 
         public void TakeDamage(int damage)
@@ -5002,6 +5615,14 @@ public class MobileBounceGame : MonoBehaviour
 
     public class TankEnemy : MonoBehaviour
     {
+        public float HealthRatio => Mathf.Clamp01((float)currentHealth / Mathf.Max(1, maxHealth));
+        public void ScaleWaveHealth(float factor)
+        {
+            float ratio = (float)currentHealth / Mathf.Max(1, maxHealth);
+            maxHealth = Mathf.Max(1, Mathf.RoundToInt(maxHealth * factor));
+            currentHealth = Mathf.Clamp(Mathf.RoundToInt(maxHealth * ratio), 1, maxHealth);
+            UpdateHealthBar();
+        }
         private MobileBounceGame owner;
         private int maxHealth;
         private int currentHealth;
@@ -5023,7 +5644,7 @@ public class MobileBounceGame : MonoBehaviour
         {
             Ball ball = collision.gameObject.GetComponent<Ball>();
             if (ball != null && !ball.IsIronEgg)
-                TakeDamage(ball.GetDamageAmount(damagePerHit));
+                TakeDamage(ball.GetImpactDamage(damagePerHit, gameObject));
         }
 
         public void TakeDamage(int damage)
@@ -5084,6 +5705,14 @@ public class MobileBounceGame : MonoBehaviour
 
     public class DashEnemy : MonoBehaviour
     {
+        public float HealthRatio => Mathf.Clamp01((float)currentHealth / Mathf.Max(1, maxHealth));
+        public void ScaleWaveHealth(float factor)
+        {
+            float ratio = (float)currentHealth / Mathf.Max(1, maxHealth);
+            maxHealth = Mathf.Max(1, Mathf.RoundToInt(maxHealth * factor));
+            currentHealth = Mathf.Clamp(Mathf.RoundToInt(maxHealth * ratio), 1, maxHealth);
+            UpdateHealthBar();
+        }
         private MobileBounceGame owner;
         private int maxHealth;
         private int currentHealth;
@@ -5105,7 +5734,7 @@ public class MobileBounceGame : MonoBehaviour
         {
             Ball ball = collision.gameObject.GetComponent<Ball>();
             if (ball != null && !ball.IsIronEgg)
-                TakeDamage(ball.GetDamageAmount(damagePerHit));
+                TakeDamage(ball.GetImpactDamage(damagePerHit, gameObject));
         }
 
         public void TakeDamage(int damage)
@@ -5166,6 +5795,7 @@ public class MobileBounceGame : MonoBehaviour
 
     public class BossEnemy : MonoBehaviour
     {
+        public float HealthRatio => Mathf.Clamp01((float)currentHealth / Mathf.Max(1, maxHealth));
         private MobileBounceGame owner;
         private int maxHealth;
         private int currentHealth;
@@ -5188,7 +5818,7 @@ public class MobileBounceGame : MonoBehaviour
         {
             Ball ball = collision.gameObject.GetComponent<Ball>();
             if (ball != null && !ball.IsIronEgg)
-                TakeDamage(ball.GetDamageAmount(damagePerHit));
+                TakeDamage(ball.GetImpactDamage(damagePerHit, gameObject));
         }
 
         public void TakeIronDamage(int damage)

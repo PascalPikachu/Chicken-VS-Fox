@@ -23,7 +23,11 @@ public class MobileBounceAudio : MonoBehaviour
         ArtifactChoice,
         BoxCrash,
         Heal,
-        GameOver
+        GameOver,
+        SunLaser,
+        SplitEggSplit,
+        ThunderChain,
+        BabyEggBounce
     }
 
     [Header("音乐：一一对应，可直接替换")]
@@ -32,11 +36,20 @@ public class MobileBounceAudio : MonoBehaviour
 
     [Header("音效：鸡蛋")]
     public AudioClip sfxEggBounce;
-    public AudioClip sfxFireEggBounce;
+    [InspectorName("火焰蛋撞击音效")] public AudioClip sfxFireEggBounce;
     public AudioClip sfxThunderEggBounce;
-    public AudioClip sfxIronEggBounce;
-    public AudioClip sfxSnowEggBounce;
+    [InspectorName("铁蛋穿透音效")] public AudioClip sfxIronEggBounce;
+    [InspectorName("雪球蛋撞击音效")] public AudioClip sfxSnowEggBounce;
+    [InspectorName("分裂蛋分裂音效")]
+    public AudioClip sfxSplitEggSplit;
+    [InspectorName("闪电连锁分裂音效")]
+    public AudioClip sfxThunderChain;
+    [InspectorName("宝宝蛋撞击音效")]
+    public AudioClip sfxBabyEggBounce;
     public AudioClip sfxSunEggBounce;
+    [InspectorName("太阳蛋激光发射音效")]
+    [Tooltip("仅在太阳蛋成功触发激光时播放一次。未指定时使用 Sfx Sun Egg Bounce；两个槽位都为空则不播放。")]
+    public AudioClip sfxSunLaser;
 
     [Header("音效：敌人和游戏事件")]
     public AudioClip sfxBossArrive;
@@ -110,6 +123,10 @@ public class MobileBounceAudio : MonoBehaviour
             case SoundEffect.IronEggBounce: return sfxIronEggBounce != null ? sfxIronEggBounce : sfxEggBounce;
             case SoundEffect.SnowEggBounce: return sfxSnowEggBounce != null ? sfxSnowEggBounce : sfxEggBounce;
             case SoundEffect.SunEggBounce: return sfxSunEggBounce != null ? sfxSunEggBounce : sfxEggBounce;
+            case SoundEffect.SunLaser: return sfxSunLaser != null ? sfxSunLaser : sfxSunEggBounce;
+            case SoundEffect.SplitEggSplit: return sfxSplitEggSplit;
+            case SoundEffect.ThunderChain: return sfxThunderChain != null ? sfxThunderChain : sfxThunderEggBounce;
+            case SoundEffect.BabyEggBounce: return sfxBabyEggBounce != null ? sfxBabyEggBounce : sfxEggBounce;
             case SoundEffect.BossArrive: return sfxBossArrive;
             case SoundEffect.Dig: return sfxDig;
             case SoundEffect.Throw: return sfxThrow;

@@ -9,12 +9,64 @@ using UnityEngine.UI;
 public class MobileBounceCanvasUI : MonoBehaviour
 {
     [Serializable]
-    public class ArtifactCardDefinition
+    public class CompanionStates
     {
+        [Header("三选一卡片 独立外观")]
+        public Transform cardTemplate;
+        public Color cardColor = Color.white;
+        [Header("跟随小鸡 独立外观")]
+        public Transform companionTemplate;
+        public Sprite companionSprite;
+        public Color companionColor = Color.white;
+        [HideInInspector] public bool useCompanionTemplateScale = false;
+        [Tooltip("跟随小鸡的基础宽高，乘以游戏控制器的 Selected Egg Display Size。素材库缩放仅用于预览，不影响此尺寸。")]
+        public Vector2 companionSize = Vector2.one;
+        [Tooltip("在游戏控制器的左右脚底基准位置上追加偏移。Y 非零会使该种小鸡偏离公共水平线。")]
+        public Vector3 companionOffset = Vector3.zero;
+        [Tooltip("默认关闭，使用 Mobile Bounce Game 的统一待机幅度和速度；打开才使用下面的单独参数。")]
+        public bool overrideCompanionIdle = false;
+        [Tooltip("单独待机幅度，只有 Override Companion Idle 开启时生效。0 表示不伸缩。")]
+        [Min(0f)] public float floatAmplitude = 0.08f;
+        [Tooltip("每秒呼吸次数，只有 Override Companion Idle 开启时生效。0 表示静止。")]
+        [Min(0f)] public float floatFrequency = 0.8f;
+        [Header("发射鸡蛋 独立外观")]
+        public Transform projectileTemplate;
+        public Sprite projectileSprite;
+        public Color projectileColor = Color.white;
+        public Vector2 projectileVisualScale = Vector2.one;
+        [Tooltip("这些参数只控制外观，伤害、速度和碰撞仍由游戏玩法参数控制。")]
+        public Vector3 projectileVisualOffset = Vector3.zero;
+    }
+
+    [Serializable]
+    public class ArtifactCardDefinition : CompanionStates
+    {
+        [Tooltip("旧版名称字段，可改名；功能关联已由独立的内部编号维护。界面优先显示 Display Name。")]
         public string artifactName;
+        [SerializeField, HideInInspector] public string gameplayKey;
+        public string GameplayKey => string.IsNullOrEmpty(gameplayKey) ? artifactName : gameplayKey;
         public string displayName;
         [TextArea(2, 4)] public string description;
         public Sprite icon;
+    }
+
+    [Serializable]
+    public class ReservedChickDefinition : CompanionStates
+    {
+        [Tooltip("场景 Visual Asset Library 中的小鸡外观模板，修改该节点的 Sprite、颜色、缩放和子节点。暂不参与游戏流程。")]
+        public Transform visualTemplate;
+        [Tooltip("预留小鸡名称，仅供后续制作。")]
+        public string displayName;
+        [TextArea(2, 4)] public string description;
+        [Tooltip("三选一卡片图标的预留素材。")]
+        public Sprite icon;
+        [Tooltip("可选的小鸡外观预制体，当前不会自动生成。")]
+        public GameObject companionPrefab;
+
+        public ReservedChickDefinition(string name)
+        {
+            displayName = name;
+        }
     }
 
     [Header("Canvas 总体")]
@@ -54,6 +106,17 @@ public class MobileBounceCanvasUI : MonoBehaviour
     public float playerHealthX = 28f;
     [Tooltip("星星血条在 Canvas 参考分辨率中的纵坐标，向上为正。")]
     public float playerHealthY = 32f;
+    [Header("玩家爱心扣血 Juice")]
+    public bool healthJuiceEnabled = true;
+    [Min(0f)] public float healthDrainDuration = 0.35f;
+    [Min(0f)] public float heartShakeAmplitude = 2f;
+    [Min(0f)] public float heartShakeFrequency = 24f;
+    [Min(0f)] public float heartShakeDuration = 0.2f;
+    private Coroutine healthAnimation;
+    private bool healthInitialized;
+    private float displayedHealth;
+    private float targetHealth;
+    private readonly Dictionary<RectTransform, Vector2> shakingHeartPositions = new Dictionary<RectTransform, Vector2>();
 
     [Header("回合 Slider UI")]
     public RectTransform turnSliderRoot;
@@ -97,12 +160,47 @@ public class MobileBounceCanvasUI : MonoBehaviour
     public bool preserveArtifactEditorValues = true;
     public ArtifactCardDefinition[] artifactDefinitions = new ArtifactCardDefinition[0];
 
+    [Header("小鸡预留栏位 暂不参与游戏候选池")]
+    [Tooltip("独立预留配置；不会出现在鸟巢三选一或开发者神器列表中。")]
+    public ReservedChickDefinition reservedChick1 = new ReservedChickDefinition("预留小鸡 1");
+    public ReservedChickDefinition reservedChick2 = new ReservedChickDefinition("预留小鸡 2");
+    public ReservedChickDefinition reservedChick3 = new ReservedChickDefinition("预留小鸡 3");
+    public ReservedChickDefinition reservedChick4 = new ReservedChickDefinition("预留小鸡 4");
+    public ReservedChickDefinition reservedChick5 = new ReservedChickDefinition("预留小鸡 5");
+
     private Sprite fullHeartSprite;
     private Sprite heart75Sprite;
     private Sprite heart50Sprite;
     private Sprite heart25Sprite;
     private Sprite lostHeartSprite;
     private Action<string> choiceCallback;
+    private List<string> visibleArtifactKeys;
+
+    private void LateUpdate()
+    {
+        if (artifactChoicePanel == null || !artifactChoicePanel.activeInHierarchy || visibleArtifactKeys == null) return;
+        // Refresh from the actual definitions/templates, not cached fallback sprites.
+        for (int i = 0; i < visibleArtifactKeys.Count && i < artifactChoiceButtons.Length; i++)
+        {
+            ArtifactCardDefinition definition = GetArtifactDefinition(visibleArtifactKeys[i]);
+            if (i < artifactChoiceNames.Length && artifactChoiceNames[i] != null)
+                artifactChoiceNames[i].text = definition.displayName;
+            if (i < artifactChoiceLabels.Length && artifactChoiceLabels[i] != null)
+                artifactChoiceLabels[i].text = definition.displayName;
+            if (i < artifactChoiceDescriptions.Length && artifactChoiceDescriptions[i] != null)
+                artifactChoiceDescriptions[i].text = definition.description;
+            if (i < artifactChoiceIcons.Length && artifactChoiceIcons[i] != null)
+            {
+                Image icon = artifactChoiceIcons[i];
+                SpriteRenderer card = definition.cardTemplate != null
+                    ? definition.cardTemplate.GetComponentInChildren<SpriteRenderer>(true) : null;
+                icon.sprite = card != null ? card.sprite : definition.icon;
+                icon.color = definition.cardColor * (card != null ? card.color : Color.white);
+                // Keep the chosen icon hidden while its detached copy is flying.
+                if (choiceCallback != null || !Application.isPlaying) icon.enabled = icon.sprite != null;
+            }
+        }
+    }
     private Action closeCallback;
     private Action testMenuCallback;
     private Action startCallback;
@@ -147,6 +245,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
     public void Initialize()
     {
         EnsureCanvasLayout();
+        ConfigureClickAnywhereStart();
         EnsureArtifactDefinitions();
         LoadLibrarySprites();
         SetBossTurnMarker(bossTurnMarkerValue);
@@ -161,6 +260,8 @@ public class MobileBounceCanvasUI : MonoBehaviour
             return;
 
         startScreenPanel.SetActive(true);
+        ConfigureClickAnywhereStart();
+        startScreenPanel.GetComponent<StartScreenClickAnywhere>().Bind(() => startCallback?.Invoke());
         if (startButton != null)
         {
             startButton.onClick.RemoveAllListeners();
@@ -180,6 +281,40 @@ public class MobileBounceCanvasUI : MonoBehaviour
         startCallback = null;
     }
 
+    public void ConfigureClickAnywhereStart()
+    {
+        if (startScreenPanel == null) return;
+        foreach (Button button in startScreenPanel.GetComponentsInChildren<Button>(true))
+            button.gameObject.SetActive(false);
+        if (startScreenPanel.GetComponent<StartScreenClickAnywhere>() == null)
+            startScreenPanel.AddComponent<StartScreenClickAnywhere>();
+        Transform existing = startScreenPanel.transform.Find("Click Anywhere Hint");
+        if (existing != null)
+        {
+            if (existing.GetComponent<UIHintFloatJuice>() == null)
+                existing.gameObject.AddComponent<UIHintFloatJuice>();
+            return;
+        }
+        GameObject hint = new GameObject("Click Anywhere Hint", typeof(RectTransform), typeof(Text));
+        RectTransform rect = (RectTransform)hint.transform;
+        rect.SetParent(startScreenPanel.transform, false);
+        rect.anchorMin = new Vector2(0f, 0f);
+        rect.anchorMax = new Vector2(1f, 0f);
+        rect.pivot = new Vector2(0.5f, 0f);
+        rect.anchoredPosition = new Vector2(0f, 35f);
+        rect.sizeDelta = new Vector2(-20f, 40f);
+        Text text = hint.GetComponent<Text>();
+        text.text = "点击任意位置开始游戏";
+        text.font = startButtonText != null && startButtonText.font != null
+            ? startButtonText.font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        text.fontSize = 20;
+        text.color = Color.white;
+        text.alignment = TextAnchor.MiddleCenter;
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        text.raycastTarget = false;
+        hint.AddComponent<UIHintFloatJuice>();
+    }
+
     public void SetTestMenuCallback(Action callback)
     {
         testMenuCallback = callback;
@@ -190,6 +325,71 @@ public class MobileBounceCanvasUI : MonoBehaviour
     }
 
     public void SetHealth(float currentHealth, float maxHealth)
+    {
+        currentHealth = Mathf.Clamp(currentHealth, 0f, Mathf.Max(0f, maxHealth));
+        bool damage = healthInitialized && currentHealth < targetHealth;
+        targetHealth = currentHealth;
+        if (healthAnimation != null) StopCoroutine(healthAnimation);
+        healthAnimation = null;
+        RestoreHeartPositions();
+        if (Application.isPlaying && healthJuiceEnabled && damage && isActiveAndEnabled)
+            healthAnimation = StartCoroutine(AnimateHealthLoss(currentHealth, maxHealth));
+        else
+        {
+            displayedHealth = currentHealth;
+            ApplyHealthVisual(currentHealth, maxHealth);
+        }
+        healthInitialized = Application.isPlaying;
+    }
+
+    private System.Collections.IEnumerator AnimateHealthLoss(float currentHealth, float maxHealth)
+    {
+        float from = displayedHealth;
+        float perHeart = Mathf.Max(0.01f, maxHealth / Mathf.Max(1, heartImages.Length));
+        for (int i = 0; i < heartImages.Length; i++)
+        {
+            if (heartImages[i] == null || Mathf.Clamp01((from - i * perHeart) / perHeart)
+                <= Mathf.Clamp01((currentHealth - i * perHeart) / perHeart)) continue;
+            RectTransform rect = heartImages[i].rectTransform.parent as RectTransform;
+            if (rect == null || rect == playerHealthRoot) rect = heartImages[i].rectTransform;
+            if (!shakingHeartPositions.ContainsKey(rect)) shakingHeartPositions.Add(rect, rect.anchoredPosition);
+        }
+        float time = 0f;
+        float duration = Mathf.Max(healthDrainDuration, heartShakeDuration);
+        while (time < duration && healthJuiceEnabled)
+        {
+            time += Time.unscaledDeltaTime;
+            float t = healthDrainDuration <= 0f ? 1f : Mathf.Clamp01(time / healthDrainDuration);
+            float eased = 1f - Mathf.Pow(1f - t, 3f);
+            displayedHealth = Mathf.Lerp(from, currentHealth, eased);
+            ApplyHealthVisual(displayedHealth, maxHealth);
+            float decay = heartShakeDuration <= 0f ? 0f : 1f - Mathf.Clamp01(time / heartShakeDuration);
+            Vector2 shake = new Vector2(Mathf.Sin(time * heartShakeFrequency * Mathf.PI * 2f),
+                Mathf.Sin(time * heartShakeFrequency * Mathf.PI * 2.7f) * 0.4f) * heartShakeAmplitude * decay;
+            foreach (var pair in shakingHeartPositions) if (pair.Key != null) pair.Key.anchoredPosition = pair.Value + shake;
+            yield return null;
+        }
+        displayedHealth = currentHealth;
+        ApplyHealthVisual(currentHealth, maxHealth);
+        RestoreHeartPositions();
+        healthAnimation = null;
+    }
+
+    private void RestoreHeartPositions()
+    {
+        foreach (var pair in shakingHeartPositions) if (pair.Key != null) pair.Key.anchoredPosition = pair.Value;
+        shakingHeartPositions.Clear();
+    }
+
+    private void OnDisable()
+    {
+        if (healthAnimation != null) StopCoroutine(healthAnimation);
+        healthAnimation = null;
+        RestoreHeartPositions();
+        healthInitialized = false;
+    }
+
+    private void ApplyHealthVisual(float currentHealth, float maxHealth)
     {
         if (heartImages == null || heartImages.Length == 0)
             return;
@@ -235,8 +435,17 @@ public class MobileBounceCanvasUI : MonoBehaviour
             return;
         turnSlider.minValue = 0f;
         turnSlider.maxValue = 40f;
-        turnSlider.wholeNumbers = true;
-        turnSlider.value = Mathf.Clamp(currentValue, 0, 40);
+        if (Application.isPlaying)
+        {
+            UISliderJuice juice = turnSlider.GetComponent<UISliderJuice>();
+            if (juice == null) juice = turnSlider.gameObject.AddComponent<UISliderJuice>();
+            juice.SetProgress(currentValue);
+        }
+        else
+        {
+            turnSlider.wholeNumbers = true;
+            turnSlider.SetValueWithoutNotify(Mathf.Clamp(currentValue, 0, 40));
+        }
     }
 
     public void SetGameOverMessage(bool visible, bool won)
@@ -286,6 +495,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
         ClearDynamicArtifactTestButtons();
         choiceCallback = onChoice;
         closeCallback = null;
+        visibleArtifactKeys = choices != null ? new List<string>(choices) : null;
         artifactChoicePanel.SetActive(true);
         RectTransform panelRect = artifactChoicePanel.GetComponent<RectTransform>();
         if (panelRect != null && !preserveArtifactEditorValues)
@@ -314,18 +524,63 @@ public class MobileBounceCanvasUI : MonoBehaviour
                     artifactChoiceDescriptions[i].text = definition.description;
                 if (i < artifactChoiceIcons.Length && artifactChoiceIcons[i] != null)
                 {
-                    artifactChoiceIcons[i].sprite = definition.icon;
-                    artifactChoiceIcons[i].enabled = definition.icon != null;
+                    SpriteRenderer card = definition.cardTemplate != null
+                        ? definition.cardTemplate.GetComponentInChildren<SpriteRenderer>(true) : null;
+                    artifactChoiceIcons[i].sprite = card != null ? card.sprite : definition.icon;
+                    artifactChoiceIcons[i].color = definition.cardColor * (card != null ? card.color : Color.white);
+                    artifactChoiceIcons[i].enabled = artifactChoiceIcons[i].sprite != null;
                 }
                 if (i < artifactChoiceLabels.Length && artifactChoiceLabels[i] != null)
                     artifactChoiceLabels[i].text = definition.displayName;
-                button.onClick.AddListener(() => choiceCallback?.Invoke(choice));
+                button.onClick.AddListener(() => SelectChoiceWithAnimation(choice, index));
             }
         }
+        PlayArtifactOpenAnimation();
+    }
+
+    private void PlayArtifactOpenAnimation()
+    {
+        if (!Application.isPlaying || artifactChoicePanel == null) return;
+        UICenterExpandJuice juice = artifactChoicePanel.GetComponent<UICenterExpandJuice>();
+        if (juice == null) juice = artifactChoicePanel.AddComponent<UICenterExpandJuice>();
+        juice.Open();
+    }
+
+    private UIArtifactPickupFlight pendingPickupFlight;
+
+    public void FlySelectedIconTo(SelectedEggDisplay companion, float duration, float height)
+    {
+        if (pendingPickupFlight == null) return;
+        UIArtifactPickupFlight flight = pendingPickupFlight;
+        pendingPickupFlight = null;
+        flight.FlyTo(companion, duration, height);
+    }
+
+    private void SelectChoiceWithAnimation(string choice, int selectedIndex)
+    {
+        if (choiceCallback == null) return;
+        Action<string> callback = choiceCallback;
+        choiceCallback = null;
+        if (Application.isPlaying && canvas != null && selectedIndex >= 0 && selectedIndex < artifactChoiceIcons.Length)
+        {
+            Image icon = artifactChoiceIcons[selectedIndex];
+            if (icon != null && icon.enabled && icon.sprite != null)
+            {
+                if (pendingPickupFlight != null) Destroy(pendingPickupFlight.gameObject);
+                pendingPickupFlight = new GameObject("Selected Icon Flight").AddComponent<UIArtifactPickupFlight>();
+                pendingPickupFlight.Capture(icon, canvas);
+                icon.enabled = false;
+            }
+        }
+        UICenterExpandJuice juice = artifactChoicePanel.GetComponent<UICenterExpandJuice>();
+        if (Application.isPlaying && juice != null)
+            juice.Close(() => callback.Invoke(choice));
+        else callback.Invoke(choice);
     }
 
     public void ShowArtifactTestMenu(List<string> choices, Action<string> onChoice, Action onClose)
     {
+        visibleArtifactKeys = null;
         if (artifactChoicePanel == null)
             return;
 
@@ -394,7 +649,8 @@ public class MobileBounceCanvasUI : MonoBehaviour
                 ? artifactFont
                 : artifactTitle != null && artifactTitle.font != null
                     ? artifactTitle.font
-                    : Resources.GetBuiltinResource<Font>("Arial.ttf");
+                    : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            FindFirstObjectByType<GameFontLibrary>()?.RegisterDynamicText(text, "ArtifactTestName");
         }
 
         if (artifactCloseButton != null)
@@ -410,6 +666,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
 
     public void HideArtifactPanel()
     {
+        visibleArtifactKeys = null;
         ClearDynamicArtifactTestButtons();
         if (artifactChoicePanel != null)
             artifactChoicePanel.SetActive(false);
@@ -1187,7 +1444,10 @@ public class MobileBounceCanvasUI : MonoBehaviour
     private void EnsureArtifactDefinitions()
     {
         if (artifactDefinitions != null && artifactDefinitions.Length > 0)
+        {
+            EnsureArtifactKeys();
             return;
+        }
 
         artifactDefinitions = new[]
         {
@@ -1199,15 +1459,39 @@ public class MobileBounceCanvasUI : MonoBehaviour
             new ArtifactCardDefinition { artifactName = "宝宝蛋", displayName = "宝宝蛋", description = "造成50%伤害，每经过一个波次伤害增加3%。" },
             new ArtifactCardDefinition { artifactName = "分裂鸡蛋", displayName = "分裂鸡蛋", description = "命中后分裂出2颗小分裂蛋，造成30%伤害。" }
         };
+        EnsureArtifactKeys();
     }
 
-    private ArtifactCardDefinition GetArtifactDefinition(string artifactName)
+    private void EnsureArtifactKeys()
+    {
+        string[] keys = { "火焰煎蛋", "雪球鸡蛋", "铁蛋", "雷电鸡蛋", "太阳蛋", "宝宝蛋", "分裂鸡蛋" };
+        string[] templates = { "Fire Egg", "Snow Egg", "Iron Egg", "Thunder Egg", "Sun Egg", "Baby Egg", "Split Egg" };
+        for (int i = 0; i < artifactDefinitions.Length; i++)
+        {
+            ArtifactCardDefinition d = artifactDefinitions[i];
+            if (d == null || !string.IsNullOrEmpty(d.gameplayKey)) continue;
+            for (int j = 0; j < keys.Length; j++)
+                if (d.artifactName == keys[j]
+                    || (d.cardTemplate != null && d.cardTemplate.name == "Companion " + templates[j] + " Card")
+                    || (d.projectileTemplate != null && d.projectileTemplate.name == templates[j]))
+                {
+                    d.gameplayKey = keys[j];
+                    break;
+                }
+            // Older seven-entry scenes retain the original fixed slot order.
+            if (string.IsNullOrEmpty(d.gameplayKey) && artifactDefinitions.Length == keys.Length)
+                d.gameplayKey = keys[i];
+        }
+    }
+
+    public ArtifactCardDefinition GetArtifactDefinition(string artifactName)
     {
         EnsureArtifactDefinitions();
         for (int i = 0; i < artifactDefinitions.Length; i++)
         {
             ArtifactCardDefinition definition = artifactDefinitions[i];
-            if (definition == null || definition.artifactName != artifactName)
+            if (definition == null || (definition.GameplayKey != artifactName
+                && definition.artifactName != artifactName && definition.displayName != artifactName))
                 continue;
             if (string.IsNullOrEmpty(definition.displayName))
                 definition.displayName = artifactName;
