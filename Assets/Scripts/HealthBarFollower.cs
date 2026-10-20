@@ -23,6 +23,9 @@ public sealed class HealthBarFollower : MonoBehaviour
 
         // Follow the target's position, but never inherit its squash, stretch, or rotation.
         transform.position = target.position + Vector3.up * worldYOffset;
+        EnemyHealthBarArt art = GetComponent<EnemyHealthBarArt>();
+        if (art != null)
+            transform.position += art.positionOffset;
         transform.rotation = Quaternion.identity;
 
         // Match the target's front/back depth so a large front object cannot make this
@@ -36,7 +39,12 @@ public sealed class HealthBarFollower : MonoBehaviour
 
             // Keep the bar in the target's depth band. A nearer object can therefore
             // cover a farther object's bar instead of the bar jumping to the front.
-            renderers[i].sortingOrder = baseOrder + (renderers[i].transform.name == "Fill" ? 1 : 0);
+            Transform part = renderers[i].transform;
+            while (part.parent != null && part.parent != transform)
+                part = part.parent;
+            int layerOffset = part.name == "Fill" ? 2 :
+                (part.name == "Damage Fill" ? 1 : 0);
+            renderers[i].sortingOrder = baseOrder + layerOffset;
         }
     }
 }

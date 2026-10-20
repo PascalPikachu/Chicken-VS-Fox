@@ -1,0 +1,352 @@
+fileFormatVersion: 2
+guid: 4e3d5b382d0adb642a209dab75fa9be6
+TextureImporter:
+  internalIDToNameTable:
+  - first:
+      213: 5812275273667809715
+    second: fence_horizontal_generated_0
+  - first:
+      213: -7850326591945997559
+    second: fence_horizontal_generated_1
+  - first:
+      213: -2465785546672237543
+    second: fence_horizontal_generated_2
+  - first:
+      213: 6214445286307926253
+    second: fence_horizontal_generated_3
+  - first:
+      213: 5897663325109740580
+    second: fence_horizontal_generated_4
+  - first:
+      213: 6129535996248198351
+    second: fence_horizontal_generated_5
+  - first:
+      213: 3372125602321184702
+    second: fence_horizontal_generated_6
+  - first:
+      213: 6592666705979423860
+    second: fence_horizontal_generated_7
+  - first:
+      213: 4984351702495274154
+    second: fence_horizontal_generated_8
+  - first:
+      213: -6333571099409689368
+    second: fence_horizontal_generated_9
+  - first:
+      213: -5229028873443400576
+    second: fence_horizontal_generated_10
+  - first:
+      213: -6579074649552090813
+    second: fence_horizontal_generated_11
+  - first:
+      213: 3041567371935251331
+    second: fence_horizontal_generated_12
+  - first:
+      213: -5713235451915195223
+    second: fence_horizontal_generated_13
+  - first:
+      213: -3590590230061251576
+    second: fence_horizontal_generated_14
+  - first:
+      213: -2944169687248680803
+    second: fence_horizontal_generated_15
+  - first:
+      213: 2422300738138797898
+    second: fence_horizontal_generated_16
+  - first:
+      213: -4532432377563850479
+    second: fence_horizontal_generated_17
+  - first:
+      213: 6003550497672507817
+    second: fence_horizontal_generated_18
+  - first:
+      213: -7296823257127808946
+    second: fence_horizontal_generated_19
+  - first:
+      213: -2026570848751637797
+    second: fence_horizontal_generated_20
+  - first:
+      213: 6628790999423957913
+    second: fence_horizontal_generated_21
+  - first:
+      213: -7104139842614608577
+    second: fence_horizontal_generated_22
+  - first:
+      213: -2185849531969996587
+    second: fence_horizontal_generated_23
+  - first:
+      213: -8624567561144112100
+    second: fence_horizontal_generated_24
+  - first:
+      213: 2440471473656029310
+    second: fence_horizontal_generated_25
+  - first:
+      213: -7913442151112598848
+    second: fence_horizontal_generated_26
+  - first:
+      213: 3909953161121137769
+    second: fence_horizontal_generated_27
+  - first:
+      213: -2570697833482386140
+    second: fence_horizontal_generated_28
+  - first:
+      213: -2374541035339984622
+    second: fence_horizontal_generated_29
+  - first:
+      213: -1748491255836993080
+    second: fence_horizontal_generated_30
+  - first:
+      213: -368193090410911918
+    second: fence_horizontal_generated_31
+  - first:
+      213: 1005229267230877622
+    second: fence_horizontal_generated_32
+  - first:
+      213: -4042639654353222430
+    second: fence_horizontal_generated_33
+  - first:
+      213: 8913447676250097607
+    second: fence_horizontal_generated_34
+  - first:
+      213: -4639313962959567976
+    second: fence_horizontal_generated_35
+  - first:
+      213: -432876864280685142
+    second: fence_horizontal_generated_36
+  - first:
+      213: -1169726756903554228
+    second: fence_horizontal_generated_37
+  - first:
+      213: 2858277146767188821
+    second: fence_horizontal_generated_38
+  - first:
+      213: 5550134547228344730
+    second: fence_horizontal_generated_39
+  - first:
+      213: 486639368892323549
+    second: fence_horizontal_generated_40
+  - first:
+      213: 4449492620634941514
+    second: fence_horizontal_generated_41
+  - first:
+      213: 6405061168563509200
+    second: fence_horizontal_generated_42
+  - first:
+      213: -932432432588837999
+    second: fence_horizontal_generated_43
+  externalObjects: {}
+  serializedVersion: 13
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 0
+    sRGBTexture: 1
+    linearTexture: 0
+    fadeOut: 0
+    borderMipMap: 0
+    mipMapsPreserveCoverage: 0
+    alphaTestReferenceValue: 0.5
+    mipMapFadeDistanceStart: 1
+    mipMapFadeDistanceEnd: 3
+  bumpmap:
+    convertToNormalMap: 0
+    externalNormalMap: 0
+    heightScale: 0.25
+    normalMapFilter: 0
+    flipGreenChannel: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  streamingMipmapsPriority: 0
+  vTOnly: 0
+  ignoreMipmapLimit: 0
+  grayScaleToAlpha: 0
+  generateCubemap: 6
+  cubemapConvolution: 0
+  seamlessCubemap: 0
+  textureFormat: 1
+  maxTextureSize: 2048
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 0
+    aniso: 1
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+    wrapW: 1
+  nPOTScale: 0
+  lightmap: 0
+  compressionQuality: 50
+  spriteMode: 2
+  spriteExtrude: 1
+  spriteMeshType: 1
+  alignment: 0
+  spritePivot: {x: 0.5, y: 0.5}
+  spritePixelsToUnits: 100
+  spriteBorder: {x: 0, y: 0, z: 0, w: 0}
+  spriteGenerateFallbackPhysicsShape: 1
+  alphaUsage: 1
+  alphaIsTransparency: 1
+  spriteTessellationDetail: -1
+  textureType: 8
+  textureShape: 1
+  singleChannelComponent: 0
+  flipbookRows: 1
+  flipbookColumns: 1
+  maxTextureSizeSet: 0
+  compressionQualitySet: 0
+  textureFormatSet: 0
+  ignorePngGamma: 0
+  applyGammaDecoding: 0
+  swizzle: 50462976
+  cookieLightType: 0
+  platformSettings:
+  - serializedVersion: 4
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: 4
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: WebGL
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: iOS
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Standalone
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Android
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: VisionOS
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: tvOS
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: WindowsStoreApps
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  spriteSheet:
+    serializedVersion: 2
+    sprites:
+    - serializedVersion: 2
+      name: fence_horizontal_generated_0
+      rect:
+        serializedVersion: 2
+        x: 63
+        y: 248
+        width: 2049
+        height: 247
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 3b191cf019959a050800000000000000
+      internalID: 5812275273667809715
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    outline: []
+    customData: 
+    physicsShape: []
+    bones: []
+    spriteID: 4d2f485509f67f2468de277bb8176739
+    internalID: 0
+    vertices: []
+    indices: 
+    edges: []
+    weights: []
+    secondaryTextures: []
+    spriteCustomMetadata:
+      entries:
+      - key: SpriteEditor.SliceSettings
+        value: '{"sliceOnImport":false,"gridCellCount":{"x":1.0,"y":1.0},"gridSpriteSize":{"x":2172.0,"y":724.0},"gridSpriteOffset":{"x":0.0,"y":0.0},"gridSpritePadding":{"x":0.0,"y":0.0},"pivot":{"x":0.5,"y":0.5},"pivotPixels":{"x":0.0,"y":0.0},"autoSlicingMethod":0,"spriteAlignment":0,"pivotUnitMode":0,"slicingType":2,"keepEmptyRects":false,"isAlternate":false}'
+    nameFileIdTable:
+      fence_horizontal_generated_0: 5812275273667809715
+  mipmapLimitGroupName: 
+  pSDRemoveMatte: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 [ExecuteAlways]
@@ -74,14 +75,28 @@ public class MobileBounceAudio : MonoBehaviour
     [Range(0f, 1f)] public float musicVolume = 1f;
     [Range(0f, 1f)] public float sfxVolume = 1f;
 
+    [Header("音效低延迟 不修改原始素材")]
+    [InspectorName("预热音效")]
+    public bool warmUpSoundEffects = true;
+    [InspectorName("跳过音效开头静音")]
+    public bool skipLeadingSilence = true;
+    [InspectorName("静音判定阈值 dB")]
+    [Range(-80f, -20f)] public float silenceThresholdDb = -50f;
+    [InspectorName("最多跳过片头秒数")]
+    [Min(0f)] public float maximumSilenceTrim = 1f;
+    private readonly Dictionary<AudioClip, AudioClip> preparedEffects = new Dictionary<AudioClip, AudioClip>();
+    private readonly List<AudioClip> ownedPreparedClips = new List<AudioClip>();
+
     private void OnEnable()
     {
         EnsureSources();
+        if (Application.isPlaying && warmUpSoundEffects) PrepareSoundEffects();
     }
 
     public void Initialize()
     {
         EnsureSources();
+        if (Application.isPlaying && warmUpSoundEffects) PrepareSoundEffects();
     }
 
     public void PlayCombatMusic()
@@ -98,7 +113,62 @@ public class MobileBounceAudio : MonoBehaviour
     {
         AudioClip clip = GetClip(effect);
         if (clip != null && sfxSource != null)
-            sfxSource.PlayOneShot(clip, sfxVolume);
+            sfxSource.PlayOneShot(skipLeadingSilence ? PrepareEffect(clip) : clip, sfxVolume);
+    }
+
+    private void PrepareSoundEffects()
+    {
+        foreach (SoundEffect effect in System.Enum.GetValues(typeof(SoundEffect)))
+        {
+            AudioClip clip = GetClip(effect);
+            if (clip != null) PrepareEffect(clip);
+        }
+    }
+
+    private AudioClip PrepareEffect(AudioClip clip)
+    {
+        if (preparedEffects.TryGetValue(clip, out AudioClip prepared) && prepared != null) return prepared;
+        if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
+        if (clip.loadState != AudioDataLoadState.Loaded) return clip;
+        if (!skipLeadingSilence || maximumSilenceTrim <= 0f || clip.loadType == AudioClipLoadType.Streaming) return clip;
+
+        float[] samples = new float[clip.samples * clip.channels];
+        if (!clip.GetData(samples, 0)) return clip;
+        int firstFrame = 0;
+        int limit = Mathf.Min(clip.samples, Mathf.CeilToInt(maximumSilenceTrim * clip.frequency));
+        float threshold = Mathf.Pow(10f, silenceThresholdDb / 20f);
+        bool found = false;
+        for (int frame = 0; frame < limit && !found; frame++)
+            for (int channel = 0; channel < clip.channels; channel++)
+                if (Mathf.Abs(samples[frame * clip.channels + channel]) >= threshold)
+                {
+                    firstFrame = frame;
+                    found = true;
+                    break;
+                }
+        // Do not cut a silent/quiet intro unless an actual onset was found within the limit.
+        // Keep 2 ms ahead of the onset to avoid cutting the transient or introducing a click.
+        firstFrame = found ? Mathf.Max(0, firstFrame - Mathf.CeilToInt(clip.frequency * 0.002f)) : 0;
+        if (firstFrame > 0)
+        {
+            int frames = clip.samples - firstFrame;
+            float[] trimmed = new float[frames * clip.channels];
+            System.Array.Copy(samples, firstFrame * clip.channels, trimmed, 0, trimmed.Length);
+            prepared = AudioClip.Create(clip.name + " (Low Latency)", frames, clip.channels, clip.frequency, false);
+            if (prepared.SetData(trimmed, 0)) ownedPreparedClips.Add(prepared);
+            else { Destroy(prepared); prepared = clip; }
+        }
+        else prepared = clip;
+        preparedEffects[clip] = prepared;
+        return prepared;
+    }
+
+    private void OnDestroy()
+    {
+        foreach (AudioClip clip in ownedPreparedClips)
+            if (clip != null) Destroy(clip);
+        ownedPreparedClips.Clear();
+        preparedEffects.Clear();
     }
 
     private void PlayMusic(AudioClip clip)
@@ -172,5 +242,8 @@ public class MobileBounceAudio : MonoBehaviour
         sfxSource.loop = false;
         sfxSource.volume = sfxVolume;
         sfxSource.ignoreListenerPause = true;
+        sfxSource.spatialBlend = 0f;
+        sfxSource.dopplerLevel = 0f;
+        sfxSource.priority = 32;
     }
 }

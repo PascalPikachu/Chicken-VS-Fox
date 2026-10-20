@@ -1,0 +1,119 @@
+{
+  "method": "Built-in imagegen, one newly drawn full sprite per request, genuine RGBA transparency",
+  "reference": "Assets/Art/Backgrounds/battle-background-painterly-v1.png",
+  "style": "Hand-painted gouache and dry-brush storybook forest; warm irregular outlines; upper-left light; complete silhouettes; transparent background; no crop extraction or source-image masking.",
+  "assets": [
+    {
+      "name": "tree_pine_tall",
+      "category": "Trees",
+      "prompt": "One complete tall evergreen pine tree, deep teal-green layered foliage with yellow-green brush highlights and a short fully visible brown trunk. Rounded adorable proportions. A freestanding tree, no grass tuft or ground patch.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-70a0892a-e528-4d68-80a0-8e468faa3e8c.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Trees/tree_pine_tall.png"
+    },
+    {
+      "name": "tree_pine_round",
+      "category": "Trees",
+      "prompt": "One complete broad roundish evergreen pine tree, three soft tiered teal-green boughs and a fully visible short brown trunk, slightly asymmetrical silhouette. Freestanding, no ground patch.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-44ac3d4f-f391-4d3e-a94b-48fe724efd8e.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Trees/tree_pine_round.png"
+    },
+    {
+      "name": "tree_pine_small",
+      "category": "Trees",
+      "prompt": "One complete small young evergreen tree with plump short triangular green canopy, soft painterly bough tiers and a fully visible little brown trunk. No ground patch.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-b911f10a-e09c-46f0-9652-ee9eb51dbf7f.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Trees/tree_pine_small.png"
+    },
+    {
+      "name": "windmill_house",
+      "category": "Buildings",
+      "prompt": "One complete little rustic windmill cottage, warm ocher timber walls, red-brown pitched roof, arched blue window and small wooden door. Four complete cream canvas wooden windmill blades on a red circular axle. ENTIRE blades, roof and foundations visible, no clipping. Three-quarter front view like the reference. No vegetation obscuring it.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-3e6b7a17-b7b2-4adf-97d0-c581335da0ad.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Buildings/windmill_house.png"
+    },
+    {
+      "name": "bush_round",
+      "category": "Bushes",
+      "prompt": "One complete round low shrub, clustered puffy blue-green leaves, warm yellow-green mottled highlights, soft dark brown-green irregular outline. No tree trunk, no ground patch.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-28cf9640-f0cb-4314-a78d-c320f49d9205.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Bushes/bush_round.png"
+    },
+    {
+      "name": "bush_wide",
+      "category": "Bushes",
+      "prompt": "One complete wide low bush composed of three touching rounded leaf clumps, muted teal and sage green with yellow-green brush highlights. No ground patch.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-b84144ee-509b-4aa3-9d6d-64ad40765839.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Bushes/bush_wide.png"
+    },
+    {
+      "name": "stone_block",
+      "category": "Stones",
+      "prompt": "One complete low rectangular weathered grey stone block, top surface and front visible, soft rounded chipped corners, painterly grey-beige shading, small engraved weathering cracks. No grass, no surroundings.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-06890bdc-7154-4616-948c-c34a7d392e7a.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Stones/stone_block.png"
+    },
+    {
+      "name": "stone_pebbles",
+      "category": "Stones",
+      "prompt": "One compact freestanding cluster of three little rounded grey pebbles forming a single game decoration, each pebble fully outlined and not cut off, subtle warm grey highlights, no soil patch.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-97890cbe-8bb9-453d-a5b6-66a67d03a9f3.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Stones/stone_pebbles.png"
+    },
+    {
+      "name": "fence_wood",
+      "category": "Fences",
+      "prompt": "One complete short rustic wooden fence section with THREE chunky upright round-topped posts and TWO horizontal rails, warm honey brown wood, visible transparent gaps, softly worn edges. Front three-quarter view, no vegetation, full left and right ends.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-996a1dd2-892c-4308-bf74-4b6272e20231.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Fences/fence_wood.png"
+    },
+    {
+      "name": "basket_wicker",
+      "category": "Props",
+      "prompt": "One complete small empty golden-brown wicker harvest basket with curved arch handle, front three-quarter view, transparent handle opening, warm woven brush texture. No vegetables and no ground patch.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-8762813e-5f86-44d3-8ca2-9785dc42279c.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Props/basket_wicker.png"
+    },
+    {
+      "name": "garden_spade",
+      "category": "Props",
+      "prompt": "One complete little garden spade tool, silver-grey broad blade, long warm brown wood handle, small grip, diagonally oriented like the reference prop. Entire handle and blade visible, no soil or ground.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-82b3531a-524a-420d-81f3-e4b00aae96fe.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Props/garden_spade.png"
+    },
+    {
+      "name": "carrot_plant",
+      "category": "Plants",
+      "prompt": "One complete carrot plant decoration, plump orange carrot with three to five rounded green leaves at its top, a little root tip visible, cute storybook proportions, slight three-quarter view. No dirt bed or other plants.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-732edd27-da95-48dc-98d6-2e9df9ac09d1.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Plants/carrot_plant.png"
+    },
+    {
+      "name": "grass_tuft",
+      "category": "Grass",
+      "prompt": "One single small grass tuft decoration with three short bent olive-green blades, natural uneven watercolor and gouache brush marks, simple low profile, not a lawn patch. Only the tuft on transparency.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-624bdb2e-9432-490e-aede-a9552d4724fa.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Grass/grass_tuft.png"
+    },
+    {
+      "name": "soil_bed",
+      "category": "Terrain",
+      "prompt": "One complete small oblong rectangular garden soil bed as a single game sprite, dark warm brown tilled earth with rounded uneven raised edge, subtle granular brush texture and small soil clods. Empty soil only: NO carrots, plants, tools or fences. Slightly elevated top-down view.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-bb7d30fd-7949-40c7-8ee7-b62ee5b70749.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Terrain/soil_bed.png"
+    },
+    {
+      "name": "arena_floor",
+      "category": "Terrain",
+      "prompt": "One complete elongated portrait tan dirt clearing shaped as a softly rounded rectangle, approximately 1:1.6 width-to-height, seen from overhead. Light warm ocher parchment-like dry-brush dirt texture, faint sparse little olive grass marks. Slightly uneven brown boundary. NO trees, buildings, fence, path entrance, characters or props. Entire rounded ground shape isolated with transparent margins.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-058b6cf2-39c2-4b1c-b2ee-0f2d88bea6d1.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Terrain/arena_floor.png"
+    },
+    {
+      "name": "path_segment",
+      "category": "Terrain",
+      "prompt": "One complete curved S-shaped sandy woodland footpath segment viewed from directly above, warm light tan grainy gouache earth, thin uneven olive-brown painted edges. A freestanding S-shaped strip with both ends visible inside canvas. No trees, grass patches or props. Transparent surroundings.",
+      "source": "C:\\Users\\liyua\\.codex\\generated_images\\01a0b96e-4b9e-7922-a421-867259b75c6f\\exec-ca37ec72-fe48-405b-b339-3b923fb857ad.png",
+      "destination": "Assets/Art/SceneSprites_Generated/Terrain/path_segment.png"
+    }
+  ]
+}

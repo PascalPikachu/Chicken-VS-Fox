@@ -218,6 +218,7 @@ public class CreatureIdleFloat : MonoBehaviour
             hitRemaining = 0f;
             RestoreHitColors();
         }
+        GetComponent<BattleArtworkAdjustment>()?.ApplyTo(artwork);
     }
 
     private void OnDisable() { RestoreHitColors(); hitRemaining = 0f; }

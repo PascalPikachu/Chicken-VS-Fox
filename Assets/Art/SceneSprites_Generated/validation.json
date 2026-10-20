@@ -1,0 +1,354 @@
+[
+  {
+    "name": "tree_pine_tall",
+    "size": [
+      1024,
+      1536
+    ],
+    "alpha_range": [
+      0,
+      254
+    ],
+    "visible_bounds": [
+      58,
+      101,
+      970,
+      1431
+    ],
+    "pivot": [
+      0.501953125,
+      0.068359375
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "tree_pine_round",
+    "size": [
+      1209,
+      1300
+    ],
+    "alpha_range": [
+      0,
+      255
+    ],
+    "visible_bounds": [
+      135,
+      89,
+      1083,
+      1204
+    ],
+    "pivot": [
+      0.5037220843672456,
+      0.0738461538461539
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "tree_pine_small",
+    "size": [
+      1184,
+      1328
+    ],
+    "alpha_range": [
+      0,
+      254
+    ],
+    "visible_bounds": [
+      216,
+      148,
+      977,
+      1162
+    ],
+    "pivot": [
+      0.5038006756756757,
+      0.125
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "windmill_house",
+    "size": [
+      1312,
+      1199
+    ],
+    "alpha_range": [
+      0,
+      255
+    ],
+    "visible_bounds": [
+      139,
+      46,
+      1244,
+      1155
+    ],
+    "pivot": [
+      0.5270579268292683,
+      0.03669724770642202
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "bush_round",
+    "size": [
+      1315,
+      1196
+    ],
+    "alpha_range": [
+      0,
+      255
+    ],
+    "visible_bounds": [
+      69,
+      172,
+      1247,
+      1050
+    ],
+    "pivot": [
+      0.5003802281368821,
+      0.12207357859531776
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "bush_wide",
+    "size": [
+      1536,
+      1024
+    ],
+    "alpha_range": [
+      0,
+      254
+    ],
+    "visible_bounds": [
+      89,
+      178,
+      1451,
+      867
+    ],
+    "pivot": [
+      0.5013020833333334,
+      0.1533203125
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "stone_block",
+    "size": [
+      1536,
+      1024
+    ],
+    "alpha_range": [
+      0,
+      254
+    ],
+    "visible_bounds": [
+      171,
+      240,
+      1389,
+      880
+    ],
+    "pivot": [
+      0.5078125,
+      0.140625
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "stone_pebbles",
+    "size": [
+      1536,
+      1024
+    ],
+    "alpha_range": [
+      0,
+      254
+    ],
+    "visible_bounds": [
+      401,
+      277,
+      1137,
+      752
+    ],
+    "pivot": [
+      0.5006510416666666,
+      0.265625
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "fence_wood",
+    "size": [
+      1774,
+      887
+    ],
+    "alpha_range": [
+      0,
+      255
+    ],
+    "visible_bounds": [
+      205,
+      224,
+      1586,
+      735
+    ],
+    "pivot": [
+      0.5047914317925591,
+      0.17136414881623452
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "basket_wicker",
+    "size": [
+      1312,
+      1199
+    ],
+    "alpha_range": [
+      0,
+      255
+    ],
+    "visible_bounds": [
+      185,
+      93,
+      1153,
+      1117
+    ],
+    "pivot": [
+      0.5099085365853658,
+      0.06839032527105926
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "garden_spade",
+    "size": [
+      1223,
+      1286
+    ],
+    "alpha_range": [
+      0,
+      255
+    ],
+    "visible_bounds": [
+      54,
+      26,
+      1171,
+      1254
+    ],
+    "pivot": [
+      0.5008176614881439,
+      0.02488335925349927
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "carrot_plant",
+    "size": [
+      1159,
+      1356
+    ],
+    "alpha_range": [
+      0,
+      255
+    ],
+    "visible_bounds": [
+      142,
+      78,
+      1032,
+      1285
+    ],
+    "pivot": [
+      0.5064710957722174,
+      0.052359882005899694
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "grass_tuft",
+    "size": [
+      1536,
+      1024
+    ],
+    "alpha_range": [
+      0,
+      254
+    ],
+    "visible_bounds": [
+      419,
+      281,
+      1124,
+      811
+    ],
+    "pivot": [
+      0.5022786458333334,
+      0.2080078125
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "soil_bed",
+    "size": [
+      1536,
+      1024
+    ],
+    "alpha_range": [
+      0,
+      254
+    ],
+    "visible_bounds": [
+      115,
+      240,
+      1421,
+      787
+    ],
+    "pivot": [
+      0.5,
+      0.5
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "arena_floor",
+    "size": [
+      992,
+      1586
+    ],
+    "alpha_range": [
+      0,
+      255
+    ],
+    "visible_bounds": [
+      93,
+      90,
+      926,
+      1505
+    ],
+    "pivot": [
+      0.5,
+      0.5
+    ],
+    "png_unmodified": true
+  },
+  {
+    "name": "path_segment",
+    "size": [
+      1024,
+      1536
+    ],
+    "alpha_range": [
+      0,
+      254
+    ],
+    "visible_bounds": [
+      113,
+      54,
+      968,
+      1488
+    ],
+    "pivot": [
+      0.5,
+      0.5
+    ],
+    "png_unmodified": true
+  }
+]

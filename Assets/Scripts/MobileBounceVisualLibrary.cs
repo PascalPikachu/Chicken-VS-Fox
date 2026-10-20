@@ -6,6 +6,21 @@ public class MobileBounceVisualLibrary : MonoBehaviour
 {
     [Header("小鸡与鸡蛋对应表 点击引用定位素材")]
     public CompanionArtRow[] companionArtRows = new CompanionArtRow[12];
+    [System.Serializable]
+    public class BattleArtEntry
+    {
+        public string usage;
+        [Tooltip("展开此引用或点击定位对象，在 Sprite Renderer 中替换 Sprite 和颜色。")]
+        public SpriteRenderer source;
+        [Tooltip("世界单位视觉偏移。动态物体相对于游戏计算的位置，不移动碰撞箱。")]
+        public Vector3 visualOffset;
+        [Tooltip("外观尺寸倍率；1 保持原尺寸。与素材库预览排版位置无关。")]
+        public Vector2 sizeMultiplier = Vector2.one;
+    }
+    [Header("战斗场景全部素材 点击引用定位后替换 Sprite")]
+    public BattleArtEntry[] battleArt;
+    [Tooltip("点击定位：背景图片/尺寸/位置、栅栏图片/尺寸/碰撞厚度均在此控制器中。")]
+    public MobileBounceGame battleSceneSettings;
     [SerializeField, HideInInspector] private bool referenceScalesInitialized;
 
     private static readonly string[] TemplateNames =
@@ -14,12 +29,26 @@ public class MobileBounceVisualLibrary : MonoBehaviour
         "Normal Enemy", "Shooter Enemy", "Dash Enemy", "Digging Fox", "Tank Enemy", "Boss", "Boss Landing Effect", "Chest", "Health Potion",
         "Dark Grid Cell", "Light Grid Cell", "Burning Flame", "Snow Egg Shard", "Iron Hit Effect", "Health Gain Icon",
         "Enemy Health Bar", "Chest Health Bar", "Boss Health Bar", "Turn Progress Slider", "Boss Turn Marker", "Player Heart", "Player Heart 75", "Player Heart 50", "Player Heart 25", "Player Heart Lost", "Game Background",
-        "Reserved Chick 1", "Reserved Chick 2", "Reserved Chick 3", "Reserved Chick 4", "Reserved Chick 5"
+        "Reserved Chick 1", "Reserved Chick 2", "Reserved Chick 3", "Reserved Chick 4", "Reserved Chick 5", "Left Fence", "Right Fence", "Top Fence"
     };
 
     private void OnEnable()
     {
         EnsureTemplates();
+    }
+
+    public BattleArtEntry GetBattleArt(SpriteRenderer source)
+    {
+        if (source == null || battleArt == null) return null;
+        foreach (BattleArtEntry entry in battleArt)
+            if (entry != null && entry.source == source) return entry;
+        return null;
+    }
+
+    public BattleArtEntry GetBattleArt(string templateName)
+    {
+        Transform template = transform.Find(templateName);
+        return template != null ? GetBattleArt(template.GetComponent<SpriteRenderer>()) : null;
     }
 
     private void OnValidate()
@@ -69,6 +98,46 @@ public class MobileBounceVisualLibrary : MonoBehaviour
             renderer.color = GetColorFor(TemplateNames[i]);
             renderer.sortingOrder = 200;
         }
+
+        // A reference index, not a second set of values that could overwrite authored artwork.
+        var entries = new System.Collections.Generic.List<BattleArtEntry>();
+        foreach (string templateName in TemplateNames)
+        {
+            Transform item = transform.Find(templateName);
+            if (item == null) continue;
+            foreach (SpriteRenderer spriteRenderer in item.GetComponentsInChildren<SpriteRenderer>(true))
+                entries.Add(new BattleArtEntry { usage = templateName + (spriteRenderer.transform != item ? "/" + spriteRenderer.name : ""), source = spriteRenderer });
+        }
+        MobileBounceGame sceneGame = FindFirstObjectByType<MobileBounceGame>();
+        if (sceneGame != null)
+        {
+            Transform layoutRoot = sceneGame.transform.Find("Battle Scene Layout");
+            if (layoutRoot == null)
+            {
+                layoutRoot = new GameObject("Battle Scene Layout").transform;
+                layoutRoot.SetParent(sceneGame.transform, false);
+            }
+            BattleSceneLayout layout = layoutRoot.GetComponent<BattleSceneLayout>();
+            if (layout == null) layout = layoutRoot.gameObject.AddComponent<BattleSceneLayout>();
+            layout.game = sceneGame;
+        }
+        foreach (Transform child in transform)
+        {
+            if (System.Array.IndexOf(TemplateNames, child.name) >= 0 || child.name.StartsWith("Art Row ") || child.name == "Font Library") continue;
+            foreach (SpriteRenderer spriteRenderer in child.GetComponentsInChildren<SpriteRenderer>(true))
+                entries.Add(new BattleArtEntry { usage = child.name + (spriteRenderer.transform != child ? "/" + spriteRenderer.name : ""), source = spriteRenderer });
+        }
+        battleSceneSettings = sceneGame;
+        if (sceneGame != null && sceneGame.safetyLineObject != null)
+            entries.Add(new BattleArtEntry { usage = "Safety Line / 安全线", source = sceneGame.safetyLineObject.GetComponent<SpriteRenderer>() });
+        foreach (BattleArtEntry entry in entries)
+        {
+            BattleArtEntry previous = GetBattleArt(entry.source);
+            if (previous == null) continue;
+            entry.visualOffset = previous.visualOffset;
+            entry.sizeMultiplier = previous.sizeMultiplier;
+        }
+        battleArt = entries.ToArray();
 
         MobileBounceCanvasUI ui = FindFirstObjectByType<MobileBounceCanvasUI>();
         if (ui != null)
@@ -189,6 +258,18 @@ public class MobileBounceVisualLibrary : MonoBehaviour
             background.localScale = Vector3.one;
             fill.localPosition = new Vector3(0f, 0f, -0.01f);
             fill.localScale = Vector3.one;
+
+            EnemyHealthBarArt healthBarArt = healthBar.GetComponent<EnemyHealthBarArt>();
+            if (healthBarArt == null)
+                healthBarArt = healthBar.gameObject.AddComponent<EnemyHealthBarArt>();
+            healthBarArt.Initialize();
+
+            Transform damageFill = healthBar.Find("Damage Fill");
+            if (damageFill != null)
+            {
+                damageFill.localPosition = new Vector3(0f, 0f, -0.005f);
+                damageFill.localScale = Vector3.one;
+            }
         }
 
         Transform turnSlider = transform.Find("Turn Progress Slider");
@@ -208,6 +289,17 @@ public class MobileBounceVisualLibrary : MonoBehaviour
         EnsureDefaultHeartSprite("Player Heart 50", 0.5f, new Color(1f, 0.25f, 0.35f, 1f));
         EnsureDefaultHeartSprite("Player Heart 25", 0.25f, new Color(1f, 0.25f, 0.35f, 1f));
         EnsureDefaultHeartSprite("Player Heart Lost", 0f, new Color(0.2f, 0.04f, 0.06f, 0.75f));
+
+        // Include parts created during this refresh (especially the damage trail) immediately.
+        var completeEntries = new System.Collections.Generic.List<BattleArtEntry>(battleArt);
+        foreach (Transform child in transform)
+        {
+            if (child.name.StartsWith("Art Row ") || child.name == "Font Library") continue;
+            foreach (SpriteRenderer renderer in child.GetComponentsInChildren<SpriteRenderer>(true))
+                if (GetBattleArt(renderer) == null)
+                    completeEntries.Add(new BattleArtEntry { usage = child.name + "/" + renderer.name, source = renderer });
+        }
+        battleArt = completeEntries.ToArray();
 
     }
 
@@ -302,6 +394,23 @@ public class MobileBounceVisualLibrary : MonoBehaviour
 
     private Sprite CreateSpriteFor(string name)
     {
+        if (name == "Left Fence" || name == "Right Fence" || name == "Top Fence")
+        {
+            // A small vertical fence placeholder, replaceable through Sprite Renderer.
+            // All fence sources are vertical; the top runtime artwork rotates 90 degrees.
+            bool horizontal = false;
+            Texture2D texture = new Texture2D(horizontal ? 128 : 32, horizontal ? 32 : 128);
+            texture.filterMode = FilterMode.Point;
+            for (int y = 0; y < 128; y++)
+            for (int x = 0; x < 32; x++)
+            {
+                bool rail = (x >= 7 && x <= 12) || (x >= 20 && x <= 25);
+                bool post = y % 32 < 7 && x >= 2 && x <= 29;
+                texture.SetPixel(horizontal ? y : x, horizontal ? x : y, rail || post ? new Color(0.55f, 0.32f, 0.13f) : Color.clear);
+            }
+            texture.Apply();
+            return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), Vector2.one * 0.5f, 32);
+        }
         if (name == "Egg" || name == "Fire Egg" || name == "Snow Egg" || name == "Iron Egg" || name == "Thunder Egg" || name == "Sun Egg" || name == "Baby Egg" || name == "Split Egg" || name == "Split Egg Left" || name == "Split Egg Right" || name == "Enemy Projectile" || name == "Snow Egg Shard")
         {
             if (name == "Split Egg Left")

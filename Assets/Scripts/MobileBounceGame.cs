@@ -21,6 +21,44 @@ public class MobileBounceGame : MonoBehaviour
     private const int TurnProgressMaxValue = 40;
     private const int EggSortingOrder = 300;
 
+    [System.Serializable]
+    public class FenceSettings
+    {
+        public Sprite sprite;
+        public Color color = Color.white;
+        [Tooltip("图片世界尺寸；任意轴为 0 时匹配碰撞箱该轴长度。图片不会改变碰撞箱。")]
+        public Vector2 visualSize = new Vector2(0.35f, 0f);
+        public Vector2 visualOffset;
+        public bool flipX;
+        [Tooltip("按可见图案等比缩放，长边匹配棋盘边界；关闭后才独立使用 Visual Size 的宽高。")]
+        public bool preserveAspect = true;
+        public int sortingOrder = 95;
+    }
+
+    [Header("战斗场景左右栅栏")]
+    [Min(0.01f)] public float sideWallThickness = 0.25f;
+    [Tooltip("图片留空时读取素材库 Left Fence / Right Fence。")]
+    public FenceSettings leftFence = new FenceSettings();
+    public FenceSettings rightFence = new FenceSettings { flipX = true };
+    [Header("战斗场景上方栅栏")]
+    [Min(0.01f)] public float topWallThickness = 0.25f;
+    [Tooltip("仅旋转上方栅栏图片，不改变图片尺寸、纹理或碰撞箱。")]
+    public float topFenceRotation = 90f;
+    [Tooltip("根据素材可见宽高自动选择方向：上方横放，两侧竖放。关闭后上方使用 Top Fence Rotation。")]
+    public bool autoOrientFences = true;
+    [Header("上方栅栏遁地动画")]
+    public bool animateTopFenceOnSpawn = true;
+    [Tooltip("下沉和升起使用相同的世界单位每秒速度。")]
+    [Min(0.01f)] public float topFenceSlideSpeed = 4f;
+    [InspectorName("左右栅栏木桩尺寸倍率")]
+    [Tooltip("1 为原尺寸；默认 0.7，使侧边木桩接近上方大小。等比缩放并重复铺满侧边，不影响碰撞箱。")]
+    [Range(0.1f, 2f)] public float sideFenceArtworkScale = 0.7f;
+    [InspectorName("侧边原图木桩数量")]
+    [Tooltip("当前竖版素材有 10 个木桩。用于提取一个完整的重复单元；更换不同数量的图片后在这里调整。")]
+    [Min(1)] public int sideFenceSourcePostCount = 10;
+    [Tooltip("图片留空时读取素材库 Top Fence；默认宽度自动匹配棋盘。")]
+    public FenceSettings topFence = new FenceSettings { visualSize = new Vector2(0f, 0.35f) };
+
     [Header("游戏区域")]
     [InspectorName("游戏背景图片")]
     [Tooltip("游戏最底层背景图片；未填写时使用 Visual Asset Library 的 Game Background。")]
@@ -138,6 +176,7 @@ public class MobileBounceGame : MonoBehaviour
     }
 
     public bool CanAnimateCompanions => Application.isPlaying && gameStarted && !gameOver;
+    public bool IsBattleSceneVisible => Application.isPlaying && gameStarted;
 
     [Header("母鸡瞄准与发射 Juice 仅视觉")]
     [InspectorName("母鸡跟随瞄准转头")]
@@ -641,6 +680,10 @@ public class MobileBounceGame : MonoBehaviour
     [Tooltip("受击动画完成后，保持变形这么久再开始恢复。")]
     [Min(0f)]
     public float enemyHitRecoveryDelay = 0.04f;
+    [Header("狐狸受击深红闪烁")]
+    [Min(0f)] public float foxHitFlashDuration = 0.12f;
+    public Color foxHitFlashColor = new Color(0.55f, 0.025f, 0.025f, 1f);
+    [Range(0f, 1f)] public float foxHitFlashStrength = 0.85f;
     [InspectorName("狐狸受击恢复时间")]
     [Tooltip("狐狸从受击变形恢复到原始比例所用的时间。")]
     [Min(0.01f)]
@@ -856,7 +899,7 @@ public class MobileBounceGame : MonoBehaviour
         CreateAimLine();
         CreateMinimumAimGuide();
         CreateGrid();
-        CreateBricks();
+        StartCoroutine(CreateInitialFoxesWithFence());
         for (int i = 0; i < initialChestCount; i++)
             SpawnChestInUpperArea();
         for (int i = 0; i < initialHealthPotionCount; i++)
@@ -966,6 +1009,9 @@ public class MobileBounceGame : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (topFenceBurrowMaterial != null) Destroy(topFenceBurrowMaterial);
+        foreach (Sprite sprite in ownedFenceSprites)
+            if (sprite != null) Destroy(sprite);
         if (aimDashMaterial != null) Destroy(aimDashMaterial);
         if (Application.isPlaying)
             Time.timeScale = 1f;
@@ -1592,10 +1638,13 @@ public class MobileBounceGame : MonoBehaviour
         // 等待本回合移动和销毁真正完成，再重新扫描空格生成新狐狸。
         yield return null;
 
+        yield return SlideTopFence(true);
         yield return StartCoroutine(TrySpawnBoss());
         if (completedTurns % Mathf.Max(1, chestSpawnEveryTurns) == 0)
             SpawnChestInUpperArea();
         RefillBricksIfNeeded();
+        while (activeFoxSpawnAnimations > 0) yield return null;
+        yield return SlideTopFence(false);
         FireShooterEnemies();
         while (activeEnemyProjectiles > 0 && !gameOver)
             yield return null;
@@ -2109,6 +2158,13 @@ public class MobileBounceGame : MonoBehaviour
     }
 
     private IEnumerator AnimateBossLanding(GameObject boss, Vector3 targetPosition, float cellSize)
+    {
+        activeFoxSpawnAnimations++;
+        try { yield return AnimateBossLandingCore(boss, targetPosition, cellSize); }
+        finally { activeFoxSpawnAnimations--; }
+    }
+
+    private IEnumerator AnimateBossLandingCore(GameObject boss, Vector3 targetPosition, float cellSize)
     {
         if (boss == null)
             yield break;
@@ -2661,7 +2717,8 @@ public class MobileBounceGame : MonoBehaviour
 
     private void ChooseArtifact(string artifactName)
     {
-        PlaySound(MobileBounceAudio.SoundEffect.Click);
+        if (canvasUI == null || !canvasUI.ConsumeSelectionClickSound())
+            PlaySound(MobileBounceAudio.SoundEffect.Click);
         if (artifactName == "火焰煎蛋")
         {
             ownedSpecialEggs.Insert(0, EggType.Fire);
@@ -2787,6 +2844,12 @@ public class MobileBounceGame : MonoBehaviour
             candidate.GetComponent<BossEnemy>() != null);
     }
 
+    public bool IsFoxBurning(GameObject fox)
+    {
+        // Burn resolution clears the set before dealing damage; include that damage source.
+        return fox != null && (burningFoxes.Contains(fox) || burningDamageTarget == fox);
+    }
+
     public void RegisterBurningFox(GameObject fox)
     {
         if (!IsFox(fox) || defeatedFoxes.Contains(fox))
@@ -2812,6 +2875,7 @@ public class MobileBounceGame : MonoBehaviour
         }
 
         burningFoxes.Add(fox);
+        fox.GetComponent<FoxHitTint>()?.Clear();
     }
 
     private void RestoreFoxColor(GameObject fox)
@@ -2883,6 +2947,14 @@ public class MobileBounceGame : MonoBehaviour
         if (tank != null) tank.TakeDamage(damage);
         BossEnemy boss = fox.GetComponent<BossEnemy>();
         if (boss != null) boss.TakeDamage(damage);
+    }
+
+    public void PlayFoxDamageFlash(GameObject fox)
+    {
+        if (fox == null || !IsFox(fox) || defeatedFoxes.Contains(fox)) return;
+        FoxHitTint tint = fox.GetComponent<FoxHitTint>();
+        if (tint == null) tint = fox.AddComponent<FoxHitTint>();
+        tint.Play(this);
     }
 
     public void PlayFoxHitAnimation(GameObject fox)
@@ -3423,6 +3495,9 @@ public class MobileBounceGame : MonoBehaviour
             targetSize.x / Mathf.Max(0.01f, sourceSize.x),
             targetSize.y / Mathf.Max(0.01f, sourceSize.y),
             1f);
+        BindBattleArtwork(backgroundObject, "Game Background");
+        BattleSceneLayout layout = GetComponentInChildren<BattleSceneLayout>(true);
+        if (layout != null) ApplySceneArtHandle(backgroundObject.transform, layout.background);
     }
 
     private void CreateBoardWalls()
@@ -3431,19 +3506,270 @@ public class MobileBounceGame : MonoBehaviour
         float gridHeight = GetGridCellSize() * gridRows;
         float gridTop = effectiveGridBottomY + gridHeight;
         float gridCenterY = effectiveGridBottomY + gridHeight * 0.5f;
-        CreateWall("Left Wall", new Vector2(-boardHalfWidth, gridCenterY), new Vector2(0.25f, gridHeight));
-        CreateWall("Right Wall", new Vector2(boardHalfWidth, gridCenterY), new Vector2(0.25f, gridHeight));
-        CreateWall("Top Wall", new Vector2(0f, gridTop), new Vector2(boardHalfWidth * 2f, 0.25f));
+        CreateWall("Left Wall", new Vector2(-boardHalfWidth, gridCenterY), new Vector2(Mathf.Max(0.01f, sideWallThickness), gridHeight));
+        CreateWall("Right Wall", new Vector2(boardHalfWidth, gridCenterY), new Vector2(Mathf.Max(0.01f, sideWallThickness), gridHeight));
+        // The top remains a physical boundary without visible fence artwork.
+        CreateWall("Top Wall", new Vector2(0f, gridTop), new Vector2(boardHalfWidth * 2f, Mathf.Max(0.01f, topWallThickness)));
     }
 
-    private void CreateWall(string name, Vector2 position, Vector2 size)
+    private void CreateWall(string name, Vector2 position, Vector2 size, FenceSettings fence = null, string templateName = null)
     {
-        GameObject wall = CreateRectangle(name, size, new Color(0.16f, 0.2f, 0.3f), position);
-        wall.GetComponent<SpriteRenderer>().enabled = false;
+        // Physics stays at unit scale; artwork is a separate child.
+        GameObject wall = new GameObject(name);
+        wall.transform.position = position;
         BoxCollider2D collider = wall.AddComponent<BoxCollider2D>();
         collider.size = size;
         PhysicsMaterial2D material = new PhysicsMaterial2D(name + " Bouncy Material") { bounciness = 1f, friction = 0f };
         collider.sharedMaterial = material;
+        if (fence == null) return;
+        BattleSceneLayout sceneLayout = GetComponentInChildren<BattleSceneLayout>(true);
+        Transform sceneFence = sceneLayout != null
+            ? (templateName == "Left Fence" ? sceneLayout.leftFence : templateName == "Right Fence" ? sceneLayout.rightFence : null)
+            : null;
+        Transform sceneArtwork = sceneFence != null ? sceneFence.Find("Preview Artwork") : null;
+        SpriteRenderer sceneRenderer = sceneArtwork != null ? sceneArtwork.GetComponent<SpriteRenderer>() : null;
+        if (sceneRenderer != null && sceneRenderer.sprite != null)
+        {
+            // Copy the authored Scene appearance in world space, including its exact
+            // scale and rotation. Do not tile it or fit it to the collision bounds again.
+            GameObject sceneCopy = Instantiate(sceneArtwork.gameObject, wall.transform, true);
+            sceneCopy.name = "Artwork";
+            sceneCopy.SetActive(true);
+            sceneCopy.GetComponent<SpriteRenderer>().enabled = true;
+            return;
+        }
+        Transform template = FindVisualTemplate(templateName);
+        SpriteRenderer source = template != null ? template.GetComponent<SpriteRenderer>() : null;
+        GameObject art = new GameObject("Artwork");
+        art.transform.SetParent(wall.transform, false);
+        SpriteRenderer renderer = art.AddComponent<SpriteRenderer>();
+        renderer.sprite = fence.sprite != null ? fence.sprite : source != null ? source.sprite : CreateSprite(Color.white);
+        renderer.color = fence.sprite == null && source != null ? source.color * fence.color : fence.color;
+        renderer.flipX = fence.flipX;
+        renderer.sortingOrder = fence.sortingOrder;
+        Vector2 displaySize = new Vector2(fence.visualSize.x > 0f ? fence.visualSize.x : size.x, fence.visualSize.y > 0f ? fence.visualSize.y : size.y);
+        Bounds visibleBounds = GetFenceVisibleBounds(renderer.sprite);
+        bool top = templateName == "Top Fence";
+        bool horizontalSource = visibleBounds.size.x >= visibleBounds.size.y;
+        float angle = autoOrientFences ? (top == horizontalSource ? 0f : 90f) : (top ? topFenceRotation : 0f);
+        bool quarterTurn = Mathf.Abs(Mathf.Sin(angle * Mathf.Deg2Rad)) > 0.999f;
+        if (quarterTurn)
+            displaySize = new Vector2(displaySize.y, displaySize.x);
+        Vector2 nativeSize = visibleBounds.size;
+        if (fence.preserveAspect)
+        {
+            float length = top ? (fence.visualSize.x > 0f ? fence.visualSize.x : size.x)
+                : (fence.visualSize.y > 0f ? fence.visualSize.y : size.y);
+            float nativeLength = (top != quarterTurn) ? nativeSize.x : nativeSize.y;
+            float uniformScale = length / Mathf.Max(0.001f, nativeLength);
+            displaySize = nativeSize * uniformScale;
+        }
+        art.transform.localScale = new Vector3(displaySize.x / Mathf.Max(0.001f, nativeSize.x), displaySize.y / Mathf.Max(0.001f, nativeSize.y), 1f);
+        Quaternion rotation = Quaternion.Euler(0f, 0f, angle);
+        art.transform.localRotation = rotation;
+        Vector3 center = visibleBounds.center;
+        if (renderer.flipX) center.x = -center.x;
+        art.transform.localPosition = (Vector3)fence.visualOffset - rotation * Vector3.Scale(center, art.transform.localScale);
+        if (!top && fence.preserveAspect && !renderer.sprite.packed)
+            TileSideFence(renderer, visibleBounds, fence, size.y, quarterTurn);
+        var fenceArtSettings = visualLibrary != null ? visualLibrary.GetBattleArt(templateName) : null;
+        if (fenceArtSettings != null)
+        {
+            art.transform.localPosition += fenceArtSettings.visualOffset;
+            art.transform.localScale = Vector3.Scale(art.transform.localScale,
+                new Vector3(Mathf.Max(0.001f, fenceArtSettings.sizeMultiplier.x), Mathf.Max(0.001f, fenceArtSettings.sizeMultiplier.y), 1f));
+        }
+        BattleSceneLayout layout = GetComponentInChildren<BattleSceneLayout>(true);
+        if (layout != null) ApplySceneArtHandle(art.transform, top ? layout.topFence : templateName == "Left Fence" ? layout.leftFence : layout.rightFence);
+        if (top) SetupTopFenceBurrow(renderer, visibleBounds);
+    }
+
+    // Scale the artwork, then repeat the strip to retain full wall coverage.
+    // Repeat one post cell with adjoining edges, never overlapping complete strips.
+    private void TileSideFence(SpriteRenderer original, Bounds bounds, FenceSettings settings, float wallHeight, bool quarterTurn)
+    {
+        Sprite source = original.sprite;
+        Transform root = original.transform;
+        float scale = Mathf.Max(0.01f, root.localScale.x * sideFenceArtworkScale);
+        float ppu = source.pixelsPerUnit;
+        Vector2 pixelMin = (Vector2)bounds.min * ppu + source.pivot + source.rect.position;
+        Vector2 pixelSize = (Vector2)bounds.size * ppu;
+        Rect strip = new Rect(pixelMin, pixelSize);
+        float nativeLength = quarterTurn ? bounds.size.x : bounds.size.y;
+        int sourcePosts = Mathf.Max(1, sideFenceSourcePostCount);
+        float cellNativeLength = nativeLength / sourcePosts;
+        float desiredHeight = cellNativeLength * scale;
+        float coverage = settings.visualSize.y > 0f ? settings.visualSize.y : wallHeight;
+        int count = Mathf.Clamp(Mathf.RoundToInt(coverage / Mathf.Max(0.001f, desiredHeight)), 1, 256);
+        float sectionHeight = coverage / count;
+        // Choose an interior cell so the source's first/last post padding is excluded.
+        Rect cell = strip;
+        int sourceIndex = sourcePosts / 2;
+        if (quarterTurn)
+        {
+            cell.width = strip.width / sourcePosts;
+            cell.x += sourceIndex * cell.width;
+        }
+        else
+        {
+            cell.height = strip.height / sourcePosts;
+            cell.y += sourceIndex * cell.height;
+        }
+        Sprite slice = Sprite.Create(source.texture, cell, Vector2.one * 0.5f, ppu, 0, SpriteMeshType.FullRect);
+        ownedFenceSprites.Add(slice);
+        original.enabled = false;
+        root.localPosition = settings.visualOffset;
+        root.localScale = Vector3.one;
+        Quaternion rotation = root.localRotation;
+        root.localRotation = Quaternion.identity;
+        for (int i = 0; i < count; i++)
+        {
+            GameObject part = new GameObject("Fence Section " + (i + 1));
+            part.transform.SetParent(root, false);
+            part.transform.localPosition = new Vector3(0f, -coverage * 0.5f + (i + 0.5f) * sectionHeight, 0f);
+            part.transform.localRotation = rotation;
+            float lengthScale = sectionHeight / Mathf.Max(0.001f, cellNativeLength);
+            part.transform.localScale = quarterTurn ? new Vector3(lengthScale, scale, 1f) : new Vector3(scale, lengthScale, 1f);
+            SpriteRenderer renderer = part.AddComponent<SpriteRenderer>();
+            renderer.sprite = slice;
+            renderer.color = original.color;
+            renderer.flipX = original.flipX;
+            renderer.sortingOrder = original.sortingOrder;
+        }
+    }
+
+    private readonly List<Sprite> ownedFenceSprites = new List<Sprite>();
+
+    private Transform topFenceArtwork;
+    private Vector3 topFenceHome;
+    private float topFenceBurrowDistance;
+    private Material topFenceBurrowMaterial;
+    private int activeFoxSpawnAnimations;
+
+    private void SetupTopFenceBurrow(SpriteRenderer renderer, Bounds visibleBounds)
+    {
+        topFenceArtwork = renderer.transform;
+        topFenceHome = topFenceArtwork.localPosition;
+        Vector3 low = new Vector3(float.PositiveInfinity, float.PositiveInfinity, 0f);
+        Vector3 high = new Vector3(float.NegativeInfinity, float.NegativeInfinity, 0f);
+        for (int i = 0; i < 4; i++)
+        {
+            Vector3 p = topFenceArtwork.TransformPoint(new Vector3((i & 1) == 0 ? visibleBounds.min.x : visibleBounds.max.x,
+                (i & 2) == 0 ? visibleBounds.min.y : visibleBounds.max.y, 0f));
+            low = Vector3.Min(low, p); high = Vector3.Max(high, p);
+        }
+        topFenceBurrowDistance = high.y - low.y + 0.02f;
+        Shader shader = Resources.Load<Shader>("TopFenceBurrow");
+        if (shader == null) return;
+        topFenceBurrowMaterial = new Material(shader);
+        topFenceBurrowMaterial.SetFloat("_GroundY", low.y - 0.005f);
+        renderer.sharedMaterial = topFenceBurrowMaterial;
+    }
+
+    private IEnumerator SlideTopFence(bool hide)
+    {
+        if (!animateTopFenceOnSpawn || topFenceArtwork == null || topFenceBurrowMaterial == null) yield break;
+        Vector3 destination = topFenceHome + (hide ? Vector3.down * topFenceBurrowDistance : Vector3.zero);
+        while (topFenceArtwork != null && (topFenceArtwork.localPosition - destination).sqrMagnitude > 0.000001f)
+        {
+            topFenceArtwork.localPosition = Vector3.MoveTowards(topFenceArtwork.localPosition, destination,
+                Mathf.Max(0.01f, topFenceSlideSpeed) * Time.deltaTime);
+            yield return null;
+        }
+        if (topFenceArtwork != null) topFenceArtwork.localPosition = destination;
+    }
+
+    private IEnumerator CreateInitialFoxesWithFence()
+    {
+        isAdvancingTurn = true;
+        yield return SlideTopFence(true);
+        CreateBricks();
+        while (activeFoxSpawnAnimations > 0) yield return null;
+        yield return SlideTopFence(false);
+        isAdvancingTurn = false;
+    }
+
+    private readonly Dictionary<Sprite, Bounds> fenceVisibleBounds = new Dictionary<Sprite, Bounds>();
+
+    public Bounds GetFenceVisibleBounds(Sprite sprite)
+    {
+        if (fenceVisibleBounds.TryGetValue(sprite, out Bounds cached)) return cached;
+        Bounds result = sprite.bounds;
+        // Read via GPU once per sprite, without changing source pixels or Read/Write import settings.
+        // Atlas-packed sprites use their imported mesh bounds instead of sampling another atlas region.
+        if (!sprite.packed)
+        {
+            Texture2D texture = sprite.texture;
+            RenderTexture temporary = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32);
+            RenderTexture previous = RenderTexture.active;
+            Texture2D readable = null;
+            try
+            {
+                Graphics.Blit(texture, temporary);
+                RenderTexture.active = temporary;
+                readable = new Texture2D(texture.width, texture.height, TextureFormat.RGBA32, false);
+                readable.ReadPixels(new Rect(0, 0, texture.width, texture.height), 0, 0);
+                readable.Apply();
+                Color32[] pixels = readable.GetPixels32();
+                Rect rect = sprite.rect;
+                int minX = (int)rect.xMax, minY = (int)rect.yMax, maxX = -1, maxY = -1;
+                for (int y = Mathf.Max(0, (int)rect.yMin); y < Mathf.Min(texture.height, (int)rect.yMax); y++)
+                for (int x = Mathf.Max(0, (int)rect.xMin); x < Mathf.Min(texture.width, (int)rect.xMax); x++)
+                {
+                    if (pixels[y * texture.width + x].a < 16) continue;
+                    minX = Mathf.Min(minX, x); minY = Mathf.Min(minY, y);
+                    maxX = Mathf.Max(maxX, x); maxY = Mathf.Max(maxY, y);
+                }
+                if (maxX >= minX && maxY >= minY)
+                {
+                    Vector2 centerPixels = new Vector2((minX + maxX + 1) * 0.5f - rect.xMin, (minY + maxY + 1) * 0.5f - rect.yMin);
+                    result = new Bounds((centerPixels - sprite.pivot) / sprite.pixelsPerUnit,
+                        new Vector3(maxX - minX + 1, maxY - minY + 1, 0f) / sprite.pixelsPerUnit);
+                }
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(temporary);
+                if (readable != null)
+                {
+                    if (Application.isPlaying) Destroy(readable);
+                    else DestroyImmediate(readable);
+                }
+            }
+        }
+        fenceVisibleBounds[sprite] = result;
+        return result;
+    }
+
+    public Rect GetBattleBoardRect()
+    {
+        return new Rect(-boardHalfWidth, GetEffectiveGridBottomY(), boardHalfWidth * 2f, GetGridCellSize() * gridRows);
+    }
+
+    private void ApplySceneArtHandle(Transform artwork, Transform handle)
+    {
+        if (handle == null) return;
+        Bounds bounds = new Bounds();
+        bool found = false;
+        foreach (SpriteRenderer renderer in artwork.GetComponentsInChildren<SpriteRenderer>())
+        {
+            if (!renderer.enabled || renderer.sprite == null) continue;
+            Bounds local = GetFenceVisibleBounds(renderer.sprite);
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 p = renderer.transform.TransformPoint(new Vector3((i & 1) == 0 ? local.min.x : local.max.x,
+                    (i & 2) == 0 ? local.min.y : local.max.y, 0));
+                if (!found) { bounds = new Bounds(p, Vector3.zero); found = true; }
+                else bounds.Encapsulate(p);
+            }
+        }
+        if (!found) return;
+        Vector3 multiplier = new Vector3(Mathf.Abs(handle.lossyScale.x) / Mathf.Max(.001f, bounds.size.x),
+            Mathf.Abs(handle.lossyScale.y) / Mathf.Max(.001f, bounds.size.y), 1f);
+        Vector3 centerOffset = bounds.center - artwork.position;
+        artwork.localScale = Vector3.Scale(artwork.localScale, multiplier);
+        artwork.position = handle.position - Vector3.Scale(centerOffset, multiplier);
     }
 
     private void CreateLauncher()
@@ -3525,6 +3851,14 @@ public class MobileBounceGame : MonoBehaviour
             renderer = minimumAimGuide.AddComponent<SpriteRenderer>();
         // 安全线必须低于所有鸡蛋，避免鸡蛋经过底部时被红线盖住。
         renderer.sortingOrder = Mathf.Min(safetyLineSortingOrder, EggSortingOrder - 1);
+        if (visualLibrary == null) visualLibrary = FindFirstObjectByType<MobileBounceVisualLibrary>();
+        var safetyArt = visualLibrary != null ? visualLibrary.GetBattleArt(renderer) : null;
+        if (safetyArt != null)
+        {
+            var adjustment = minimumAimGuide.GetComponent<BattleArtworkAdjustment>();
+            if (adjustment == null) adjustment = minimumAimGuide.AddComponent<BattleArtworkAdjustment>();
+            adjustment.settings = safetyArt;
+        }
         UpdateMinimumAimGuide();
     }
 
@@ -3550,8 +3884,11 @@ public class MobileBounceGame : MonoBehaviour
             float x = gridLeft + (column + 0.5f) * cellSize;
             float y = effectiveGridBottomY + (row + 0.5f) * cellSize;
             Color cellColor = (row + column) % 2 == 0 ? darkCellColor : lightCellColor;
-            GameObject cell = CreateRectangle("Grid Cell", new Vector2(cellSize, cellSize), cellColor, new Vector2(x, y));
-            SpriteRenderer cellRenderer = cell.GetComponent<SpriteRenderer>();
+            GameObject cell = new GameObject("Grid Cell");
+            cell.transform.position = new Vector3(x, y, 0f);
+            SpriteRenderer cellRenderer = cell.AddComponent<SpriteRenderer>();
+            cellRenderer.sprite = CreateSprite(Color.white);
+            cellRenderer.color = cellColor;
             string gridTemplateName = (row + column) % 2 == 0 ? "Dark Grid Cell" : "Light Grid Cell";
             Transform gridTemplate = FindVisualTemplate(gridTemplateName);
             Sprite cellSprite = gridTemplate != null && gridTemplate.GetComponent<SpriteRenderer>() != null
@@ -3568,7 +3905,21 @@ public class MobileBounceGame : MonoBehaviour
                 cell.transform.localScale = gridTemplate.localScale;
             // 网格素材也复制完整层级，允许在素材库格子下添加装饰子物体。
             ApplyVisualTemplate(cell, gridTemplateName, new Vector3(cellSize, cellSize, 1f));
+            Vector3 cellPosition = cell.transform.position;
+            BattleSceneLayout.FitGridSprite(cellRenderer);
+            Vector3 pivotOffset = cell.transform.localPosition;
+            cell.transform.localScale = Vector3.Scale(cell.transform.localScale, new Vector3(cellSize, cellSize, 1f));
+            cell.transform.position = cellPosition + pivotOffset * cellSize;
             cellRenderer.sortingOrder = -10;
+            BattleSceneLayout layout = GetComponentInChildren<BattleSceneLayout>(true);
+            if (layout != null && layout.grid != null)
+            {
+                cell.transform.position = layout.grid.TransformPoint(new Vector3((column + .5f) / gridColumns - .5f, (row + .5f) / gridRows - .5f, 0));
+                cell.transform.position += layout.grid.TransformVector(pivotOffset.x / gridColumns, pivotOffset.y / gridRows, 0f);
+                Vector3 sizeScale = layout.grid.lossyScale;
+                cell.transform.localScale = Vector3.Scale(cell.transform.localScale,
+                    new Vector3(Mathf.Abs(sizeScale.x) / (cellSize * gridColumns), Mathf.Abs(sizeScale.y) / (cellSize * gridRows), 1));
+            }
         }
     }
 
@@ -4259,6 +4610,13 @@ public class MobileBounceGame : MonoBehaviour
 
     private IEnumerator AnimateBrickSpawn(GameObject brick)
     {
+        activeFoxSpawnAnimations++;
+        try { yield return AnimateBrickSpawnCore(brick); }
+        finally { activeFoxSpawnAnimations--; }
+    }
+
+    private IEnumerator AnimateBrickSpawnCore(GameObject brick)
+    {
         if (brick == null)
             yield break;
 
@@ -4322,6 +4680,15 @@ public class MobileBounceGame : MonoBehaviour
         widget.name = objectName;
         widget.transform.SetParent(widgetParent, false);
 
+        EnemyHealthBarArt healthBarArt = widget.GetComponent<EnemyHealthBarArt>();
+        if (healthBarArt == null)
+            healthBarArt = widget.AddComponent<EnemyHealthBarArt>();
+        healthBarArt.Initialize();
+        // Templates in older saved scenes may not yet contain the new trail layer.
+        // Build and enable it for every fox and Boss, as for chest health bars.
+        if (templateName == "Enemy Health Bar" || templateName == "Boss Health Bar")
+            healthBarArt.showDamageTrail = true;
+
         Transform backgroundTransform = widget.transform.Find("Background");
         SpriteRenderer background = backgroundTransform != null ? backgroundTransform.GetComponent<SpriteRenderer>() : widget.GetComponent<SpriteRenderer>();
         if (background == null)
@@ -4333,8 +4700,9 @@ public class MobileBounceGame : MonoBehaviour
         }
 
         float parentScaleX = Mathf.Max(0.01f, Mathf.Abs(widgetParent.lossyScale.x));
-        const float worldHeight = 0.07f;
-        widget.transform.localScale = new Vector3(worldWidth / parentScaleX, worldHeight / Mathf.Max(0.01f, Mathf.Abs(widgetParent.lossyScale.y)), 1f);
+        float configuredWidth = worldWidth * Mathf.Max(0.01f, healthBarArt.widthMultiplier);
+        float configuredHeight = Mathf.Max(0.001f, healthBarArt.height);
+        widget.transform.localScale = new Vector3(configuredWidth / parentScaleX, configuredHeight / Mathf.Max(0.01f, Mathf.Abs(widgetParent.lossyScale.y)), 1f);
         background.sortingOrder = 110;
 
         HealthBarFollower follower = widget.GetComponent<HealthBarFollower>();
@@ -4358,6 +4726,7 @@ public class MobileBounceGame : MonoBehaviour
         {
             CopyHealthBarRenderer(template.Find("Background"), widget.transform.Find("Background"));
             CopyHealthBarRenderer(template.Find("Fill"), fill);
+            CopyHealthBarRenderer(template.Find("Damage Fill"), widget.transform.Find("Damage Fill"));
         }
 
         SpriteRenderer fillSprite = fill.GetComponent<SpriteRenderer>();
@@ -4369,6 +4738,13 @@ public class MobileBounceGame : MonoBehaviour
         backgroundTransform.localScale = Vector3.one;
         fill.localPosition = new Vector3(0f, 0f, -0.01f);
         fill.localScale = Vector3.one;
+        Transform damageFill = widget.transform.Find("Damage Fill");
+        if (damageFill != null)
+        {
+            damageFill.localPosition = new Vector3(0f, 0f, -0.005f);
+            damageFill.localScale = Vector3.one;
+        }
+        healthBarArt.Initialize();
         return fill;
     }
 
@@ -4392,6 +4768,7 @@ public class MobileBounceGame : MonoBehaviour
         destinationRenderer.flipY = sourceRenderer.flipY;
         destinationRenderer.material = sourceRenderer.sharedMaterial;
         destinationRenderer.sortingLayerID = sourceRenderer.sortingLayerID;
+        BindBattleArtwork(destination.gameObject, source.name, sourceRenderer);
     }
 
     public Vector3 GetVisualTemplateScale(string templateName)
@@ -4785,6 +5162,17 @@ public class MobileBounceGame : MonoBehaviour
         return template != null ? template.localScale : fallback;
     }
 
+    private void BindBattleArtwork(GameObject target, string templateName, SpriteRenderer source = null)
+    {
+        if (visualLibrary == null) visualLibrary = FindFirstObjectByType<MobileBounceVisualLibrary>();
+        if (visualLibrary == null) return;
+        var settings = source != null ? visualLibrary.GetBattleArt(source) : visualLibrary.GetBattleArt(templateName);
+        if (settings == null) return;
+        BattleArtworkAdjustment adjustment = target.GetComponent<BattleArtworkAdjustment>();
+        if (adjustment == null) adjustment = target.AddComponent<BattleArtworkAdjustment>();
+        adjustment.settings = settings;
+    }
+
     private void ApplyVisualTemplate(GameObject target, string templateName, Vector3 baseScale, Transform explicitTemplate = null)
     {
         if (templateName.Contains("Chest Health Bar Background"))
@@ -4827,6 +5215,7 @@ public class MobileBounceGame : MonoBehaviour
         }
 
         target.transform.localScale = template.localScale;
+        BindBattleArtwork(target, templateName, template.GetComponent<SpriteRenderer>());
 
         // 素材库元素按完整层级复制，子物体上的 Sprite、Animator、粒子和自定义组件都会随对象进入游戏。
         for (int i = 0; i < template.childCount; i++)
@@ -5191,8 +5580,11 @@ public class MobileBounceGame : MonoBehaviour
         public void TakeDamage(int damage)
         {
             currentHealth -= Mathf.Max(1, damage);
-            if (currentHealth > 0 && owner != null)
-                owner.PlayFoxHitAnimation(gameObject);
+            if (owner != null)
+            {
+                owner.PlayFoxDamageFlash(gameObject);
+                if (currentHealth > 0) owner.PlayFoxHitAnimation(gameObject);
+            }
             UpdateHealthBar();
             if (currentHealth <= 0)
             {
@@ -5560,8 +5952,11 @@ public class MobileBounceGame : MonoBehaviour
         public void TakeDamage(int damage)
         {
             currentHealth -= Mathf.Max(1, damage);
-            if (currentHealth > 0 && owner != null)
-                owner.PlayFoxHitAnimation(gameObject);
+            if (owner != null)
+            {
+                owner.PlayFoxDamageFlash(gameObject);
+                if (currentHealth > 0) owner.PlayFoxHitAnimation(gameObject);
+            }
             UpdateHealthBar();
             if (currentHealth <= 0)
             {
@@ -5650,8 +6045,11 @@ public class MobileBounceGame : MonoBehaviour
         public void TakeDamage(int damage)
         {
             currentHealth -= Mathf.Max(1, damage);
-            if (currentHealth > 0 && owner != null)
-                owner.PlayFoxHitAnimation(gameObject);
+            if (owner != null)
+            {
+                owner.PlayFoxDamageFlash(gameObject);
+                if (currentHealth > 0) owner.PlayFoxHitAnimation(gameObject);
+            }
             UpdateHealthBar();
             if (currentHealth <= 0)
             {
@@ -5740,8 +6138,11 @@ public class MobileBounceGame : MonoBehaviour
         public void TakeDamage(int damage)
         {
             currentHealth -= Mathf.Max(1, damage);
-            if (currentHealth > 0 && owner != null)
-                owner.PlayFoxHitAnimation(gameObject);
+            if (owner != null)
+            {
+                owner.PlayFoxDamageFlash(gameObject);
+                if (currentHealth > 0) owner.PlayFoxHitAnimation(gameObject);
+            }
             UpdateHealthBar();
             if (currentHealth <= 0)
             {
@@ -5832,8 +6233,11 @@ public class MobileBounceGame : MonoBehaviour
                 return;
 
             currentHealth -= Mathf.Max(1, damage);
-            if (currentHealth > 0 && owner != null)
-                owner.PlayFoxHitAnimation(gameObject);
+            if (owner != null)
+            {
+                owner.PlayFoxDamageFlash(gameObject);
+                if (currentHealth > 0) owner.PlayFoxHitAnimation(gameObject);
+            }
             UpdateHealthBar();
             if (currentHealth <= 0)
             {

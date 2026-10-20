@@ -547,6 +547,14 @@ public class MobileBounceCanvasUI : MonoBehaviour
     }
 
     private UIArtifactPickupFlight pendingPickupFlight;
+    private bool selectionClickSoundPlayed;
+
+    public bool ConsumeSelectionClickSound()
+    {
+        bool played = selectionClickSoundPlayed;
+        selectionClickSoundPlayed = false;
+        return played;
+    }
 
     public void FlySelectedIconTo(SelectedEggDisplay companion, float duration, float height)
     {
@@ -561,6 +569,16 @@ public class MobileBounceCanvasUI : MonoBehaviour
         if (choiceCallback == null) return;
         Action<string> callback = choiceCallback;
         choiceCallback = null;
+        selectionClickSoundPlayed = false;
+        if (Application.isPlaying)
+        {
+            MobileBounceAudio sound = GetComponent<MobileBounceAudio>();
+            if (sound != null)
+            {
+                sound.Play(MobileBounceAudio.SoundEffect.Click);
+                selectionClickSoundPlayed = true;
+            }
+        }
         if (Application.isPlaying && canvas != null && selectedIndex >= 0 && selectedIndex < artifactChoiceIcons.Length)
         {
             Image icon = artifactChoiceIcons[selectedIndex];
@@ -666,6 +684,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
 
     public void HideArtifactPanel()
     {
+        selectionClickSoundPlayed = false;
         visibleArtifactKeys = null;
         ClearDynamicArtifactTestButtons();
         if (artifactChoicePanel != null)
