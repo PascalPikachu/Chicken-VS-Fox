@@ -6,7 +6,7 @@ using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 [ExecuteAlways]
-public class MobileBounceCanvasUI : MonoBehaviour
+public partial class MobileBounceCanvasUI : MonoBehaviour
 {
     [Serializable]
     public class CompanionStates
@@ -178,17 +178,18 @@ public class MobileBounceCanvasUI : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (Application.isPlaying && IsLanguageSelectionOpen) RefreshLanguageSelection();
         if (artifactChoicePanel == null || !artifactChoicePanel.activeInHierarchy || visibleArtifactKeys == null) return;
         // Refresh from the actual definitions/templates, not cached fallback sprites.
         for (int i = 0; i < visibleArtifactKeys.Count && i < artifactChoiceButtons.Length; i++)
         {
             ArtifactCardDefinition definition = GetArtifactDefinition(visibleArtifactKeys[i]);
             if (i < artifactChoiceNames.Length && artifactChoiceNames[i] != null)
-                artifactChoiceNames[i].text = definition.displayName;
+                SetArtifactLabel(artifactChoiceNames[i], definition, false);
             if (i < artifactChoiceLabels.Length && artifactChoiceLabels[i] != null)
-                artifactChoiceLabels[i].text = definition.displayName;
+                SetArtifactLabel(artifactChoiceLabels[i], definition, false);
             if (i < artifactChoiceDescriptions.Length && artifactChoiceDescriptions[i] != null)
-                artifactChoiceDescriptions[i].text = definition.description;
+                SetArtifactLabel(artifactChoiceDescriptions[i], definition, true);
             if (i < artifactChoiceIcons.Length && artifactChoiceIcons[i] != null)
             {
                 Image icon = artifactChoiceIcons[i];
@@ -216,6 +217,8 @@ public class MobileBounceCanvasUI : MonoBehaviour
                 EnsureCanvasLayout();
         }
         ApplyCanvasEditorVisibility();
+        EnsureArtifactChoiceHoverJuice();
+        EnsureLanguageUI();
     }
 
     private void OnValidate()
@@ -246,6 +249,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
     {
         EnsureCanvasLayout();
         ConfigureClickAnywhereStart();
+        EnsureLanguageUI();
         EnsureArtifactDefinitions();
         LoadLibrarySprites();
         SetBossTurnMarker(bossTurnMarkerValue);
@@ -270,12 +274,13 @@ public class MobileBounceCanvasUI : MonoBehaviour
         if (languageButton != null)
         {
             languageButton.onClick.RemoveAllListeners();
-            languageButton.onClick.AddListener(() => { });
+            languageButton.onClick.AddListener(OpenLanguageSelection);
         }
     }
 
     public void HideStartScreen()
     {
+        CloseLanguageSelection();
         if (startScreenPanel != null)
             startScreenPanel.SetActive(false);
         startCallback = null;
@@ -284,8 +289,9 @@ public class MobileBounceCanvasUI : MonoBehaviour
     public void ConfigureClickAnywhereStart()
     {
         if (startScreenPanel == null) return;
+        EnsureLanguageUI();
         foreach (Button button in startScreenPanel.GetComponentsInChildren<Button>(true))
-            button.gameObject.SetActive(false);
+            if (button != languageButton) button.gameObject.SetActive(false);
         if (startScreenPanel.GetComponent<StartScreenClickAnywhere>() == null)
             startScreenPanel.AddComponent<StartScreenClickAnywhere>();
         Transform existing = startScreenPanel.transform.Find("Click Anywhere Hint");
@@ -463,7 +469,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
         // 兼容旧场景或旧脚本引用：新的根节点存在时，旧文字不再单独漂浮。
         if (gameOverText != null && gameVictoryPanel == null && gameDefeatPanel == null)
         {
-            gameOverText.text = won ? "游戏胜利" : "游戏结束";
+            LocalizeLabel(gameOverText, won ? "ui.win" : "ui.lose", won ? "游戏胜利" : "游戏结束");
             gameOverText.gameObject.SetActive(visible);
         }
     }
@@ -503,7 +509,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
         if (artifactCloseButton != null)
             artifactCloseButton.gameObject.SetActive(false);
         if (artifactTitle != null)
-            artifactTitle.text = title;
+            LocalizeLabel(artifactTitle, "ui.artifact.title", title);
 
         for (int i = 0; i < artifactChoiceButtons.Length; i++)
         {
@@ -519,9 +525,9 @@ public class MobileBounceCanvasUI : MonoBehaviour
                 string choice = choices[i];
                 ArtifactCardDefinition definition = GetArtifactDefinition(choice);
                 if (i < artifactChoiceNames.Length && artifactChoiceNames[i] != null)
-                    artifactChoiceNames[i].text = definition.displayName;
+                    SetArtifactLabel(artifactChoiceNames[i], definition, false);
                 if (i < artifactChoiceDescriptions.Length && artifactChoiceDescriptions[i] != null)
-                    artifactChoiceDescriptions[i].text = definition.description;
+                    SetArtifactLabel(artifactChoiceDescriptions[i], definition, true);
                 if (i < artifactChoiceIcons.Length && artifactChoiceIcons[i] != null)
                 {
                     SpriteRenderer card = definition.cardTemplate != null
@@ -531,15 +537,49 @@ public class MobileBounceCanvasUI : MonoBehaviour
                     artifactChoiceIcons[i].enabled = artifactChoiceIcons[i].sprite != null;
                 }
                 if (i < artifactChoiceLabels.Length && artifactChoiceLabels[i] != null)
-                    artifactChoiceLabels[i].text = definition.displayName;
+                    SetArtifactLabel(artifactChoiceLabels[i], definition, false);
                 button.onClick.AddListener(() => SelectChoiceWithAnimation(choice, index));
             }
         }
         PlayArtifactOpenAnimation();
     }
 
+    private void EnsureArtifactTitleJuice()
+    {
+        if (artifactTitle == null || artifactTitle.GetComponent<UITitleLoopJuice>() != null) return;
+        UITitleLoopJuice juice = artifactTitle.gameObject.AddComponent<UITitleLoopJuice>();
+        juice.horizontalAmplitude = 2f;
+        juice.horizontalPeriod = 4f;
+        juice.compressedScale = 0.99f;
+        juice.enlargedScale = 1.015f;
+        juice.enlargeDuration = 2f;
+        juice.rotationAmplitude = 0f;
+    }
+
+    private void EnsureArtifactChoiceHoverJuice()
+    {
+        if (artifactChoiceButtons == null) return;
+        foreach (Button button in artifactChoiceButtons)
+        {
+            if (button == null) continue;
+            UITitleLoopJuice idle = button.GetComponent<UITitleLoopJuice>();
+            if (idle != null) idle.enabled = false;
+            UIButtonJuice juice = button.GetComponent<UIButtonJuice>();
+            if (juice == null)
+            {
+                juice = button.gameObject.AddComponent<UIButtonJuice>();
+                juice.hoverScale = 1.04f;
+                juice.hoverDuration = 0.3f;
+                juice.releaseDuration = 0.3f;
+            }
+            juice.hoverOnly = true;
+        }
+    }
+
     private void PlayArtifactOpenAnimation()
     {
+        EnsureArtifactTitleJuice();
+        EnsureArtifactChoiceHoverJuice();
         if (!Application.isPlaying || artifactChoicePanel == null) return;
         UICenterExpandJuice juice = artifactChoicePanel.GetComponent<UICenterExpandJuice>();
         if (juice == null) juice = artifactChoicePanel.AddComponent<UICenterExpandJuice>();
@@ -607,7 +647,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
         closeCallback = onClose;
         artifactChoicePanel.SetActive(true);
         if (artifactTitle != null)
-            artifactTitle.text = "测试神器";
+            LocalizeLabel(artifactTitle, "ui.artifact.test", "测试神器");
 
         for (int i = 0; i < artifactChoiceButtons.Length; i++)
         {
@@ -658,7 +698,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
             textRect.offsetMin = Vector2.zero;
             textRect.offsetMax = Vector2.zero;
             Text text = textObject.AddComponent<Text>();
-            text.text = choice;
+            SetArtifactLabel(text, GetArtifactDefinition(choice), false);
             text.alignment = TextAnchor.MiddleCenter;
             text.fontSize = 18;
             text.color = Color.white;
@@ -963,6 +1003,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
         if (panel != null)
         {
             artifactTitle = FindComponent<Text>(panel, "Title");
+            EnsureArtifactTitleJuice();
             EnsureArray(ref artifactChoiceButtons, 3);
             EnsureArray(ref artifactChoiceIcons, 3);
             EnsureArray(ref artifactChoiceNames, 3);
@@ -1275,6 +1316,7 @@ public class MobileBounceCanvasUI : MonoBehaviour
         artifactTitle = titleRect.GetComponent<Text>();
         if (artifactTitle == null)
             artifactTitle = titleRect.gameObject.AddComponent<Text>();
+        EnsureArtifactTitleJuice();
         if (!preserveArtifactEditorValues)
         {
             artifactTitle.alignment = TextAnchor.MiddleCenter;

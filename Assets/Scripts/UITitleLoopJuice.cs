@@ -18,6 +18,16 @@ public sealed class UITitleLoopJuice : MonoBehaviour
     [Min(0f)] public float rotationAmplitude = 2f;
     [InspectorName("左右旋转周期")]
     [Min(0.01f)] public float rotationPeriod = 3.6f;
+    [InspectorName("左右偏移幅度")]
+    [Tooltip("Canvas 坐标单位；0 表示不左右移动。")]
+    [Min(0f)] public float horizontalAmplitude = 0f;
+    [InspectorName("左右偏移周期")]
+    [Min(0.01f)] public float horizontalPeriod = 3.6f;
+    [InspectorName("上下浮动幅度")]
+    [Tooltip("Canvas 坐标单位；0 表示不上下移动。")]
+    [Min(0f)] public float verticalAmplitude = 0f;
+    [InspectorName("上下浮动周期")]
+    [Min(0.01f)] public float verticalPeriod = 4f;
 
     private RectTransform rect;
     private Vector3 baseScale;
@@ -55,6 +65,9 @@ public sealed class UITitleLoopJuice : MonoBehaviour
         float wave = Mathf.Sin(elapsed * Mathf.PI / Mathf.Max(0.01f, enlargeDuration) + phase);
         float scale = Mathf.Lerp(small, large, (wave + 1f) * 0.5f);
         rect.localScale = baseScale * scale;
+        rect.anchoredPosition = basePosition + Vector2.right *
+            (Mathf.Sin(elapsed * Mathf.PI * 2f / Mathf.Max(0.01f, horizontalPeriod)) * horizontalAmplitude)
+            + Vector2.up * (Mathf.Sin(elapsed * Mathf.PI * 2f / Mathf.Max(0.01f, verticalPeriod)) * verticalAmplitude);
         float angle = Mathf.Sin(elapsed * Mathf.PI * 2f / Mathf.Max(0.01f, rotationPeriod)) * rotationAmplitude;
         rect.localRotation = baseRotation * Quaternion.Euler(0f, 0f, angle);
     }

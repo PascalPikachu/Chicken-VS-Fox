@@ -10,6 +10,8 @@ public class UIButtonJuice : MonoBehaviour, IPointerEnterHandler, IPointerExitHa
 {
     [Header("按钮 Juice")]
     public bool juiceEnabled = true;
+    [Tooltip("只播放悬停放大和移开恢复，不播放按压或点击回弹。")]
+    public bool hoverOnly;
     [Min(0.01f)] public float hoverScale = 1.04f;
     [Min(0.01f)] public float pressedScale = 0.95f;
     [Min(0f)] public float hoverDuration = 0.12f;
@@ -51,6 +53,7 @@ public class UIButtonJuice : MonoBehaviour, IPointerEnterHandler, IPointerExitHa
 
     public void OnPointerDown(PointerEventData eventData)
     {
+        if (hoverOnly) return;
         if (eventData.button != PointerEventData.InputButton.Left || !CanAnimate) return;
         pressed = true;
         Animate(pressedScale, pressDuration, false);
@@ -58,6 +61,7 @@ public class UIButtonJuice : MonoBehaviour, IPointerEnterHandler, IPointerExitHa
 
     public void OnPointerUp(PointerEventData eventData)
     {
+        if (hoverOnly) return;
         if (eventData.button != PointerEventData.InputButton.Left) return;
         pressed = false;
         if (CanAnimate) Animate(hovering ? hoverScale : 1f, releaseDuration, true);
@@ -65,6 +69,7 @@ public class UIButtonJuice : MonoBehaviour, IPointerEnterHandler, IPointerExitHa
 
     public void OnSubmit(BaseEventData eventData)
     {
+        if (hoverOnly) return;
         if (CanAnimate) Animate(1f, releaseDuration, true);
     }
 

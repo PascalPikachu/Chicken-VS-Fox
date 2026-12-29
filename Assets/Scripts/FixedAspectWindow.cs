@@ -9,6 +9,18 @@ public sealed class FixedAspectWindow : MonoBehaviour
     private const float AspectRatio = 9f / 16f;
     private const int MinWidth = 360;
     private const int MinHeight = 640;
+    private const int DefaultWidth = 540;
+    private const int DefaultHeight = 960;
+    private const float WorkAreaFraction = 0.85f;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public int size;
+        public RECT monitor;
+        public RECT work;
+        public uint flags;
+    }
 
     private const int GWL_WNDPROC = -4;
     private const int WM_SIZING = 0x0214;
@@ -58,6 +70,28 @@ public sealed class FixedAspectWindow : MonoBehaviour
     [DllImport("user32.dll")]
     private static extern IntPtr GetActiveWindow();
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    private static RECT GetWorkArea(IntPtr handle)
+    {
+        MONITORINFO info = new MONITORINFO { size = Marshal.SizeOf<MONITORINFO>() };
+        if (GetMonitorInfo(MonitorFromWindow(handle, 2), ref info)) return info.work;
+        return new RECT { right = Screen.currentResolution.width, bottom = Screen.currentResolution.height };
+    }
+
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
     private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int index, IntPtr value);
 
@@ -84,13 +118,35 @@ public sealed class FixedAspectWindow : MonoBehaviour
 
     private IEnumerator Start()
     {
-        Screen.SetResolution(720, 1280, FullScreenMode.Windowed);
+        windowHandle = GetActiveWindow();
+        RECT work = GetWorkArea(windowHandle);
+        int borderWidth = 16, borderHeight = 48;
+        if (windowHandle != IntPtr.Zero && GetWindowRect(windowHandle, out RECT outer) &&
+            GetClientRect(windowHandle, out RECT client))
+        {
+            borderWidth = Mathf.Max(0, outer.right - outer.left - (client.right - client.left));
+            borderHeight = Mathf.Max(0, outer.bottom - outer.top - (client.bottom - client.top));
+        }
+        // Fit the whole window, including its title bar, inside the monitor's
+        // working area (which excludes the taskbar), leaving additional breathing room.
+        int maxWidth = Mathf.Max(9, Mathf.FloorToInt((work.right - work.left) * WorkAreaFraction) - borderWidth);
+        int maxHeight = Mathf.Max(16, Mathf.FloorToInt((work.bottom - work.top) * WorkAreaFraction) - borderHeight);
+        int units = Mathf.Max(1, Mathf.Min(DefaultWidth / 9, DefaultHeight / 16, maxWidth / 9, maxHeight / 16));
+        Screen.SetResolution(units * 9, units * 16, FullScreenMode.Windowed);
         yield return null;
         yield return null;
 
         windowHandle = GetActiveWindow();
         if (windowHandle == IntPtr.Zero)
             yield break;
+
+        work = GetWorkArea(windowHandle);
+        if (GetWindowRect(windowHandle, out RECT window))
+        {
+            int x = work.left + Mathf.Max(0, (work.right - work.left - (window.right - window.left)) / 2);
+            int y = work.top + Mathf.Max(0, (work.bottom - work.top - (window.bottom - window.top)) / 2);
+            SetWindowPos(windowHandle, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010);
+        }
 
         windowProc = WindowProcedure;
         originalWndProc = SetWindowLongPtr(

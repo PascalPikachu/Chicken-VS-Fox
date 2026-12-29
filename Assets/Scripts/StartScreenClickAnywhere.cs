@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 public sealed class StartScreenClickAnywhere : MonoBehaviour
 {
@@ -14,6 +16,22 @@ public sealed class StartScreenClickAnywhere : MonoBehaviour
     private float originalAlpha;
     private bool originalInteractable, originalBlocksRaycasts;
     private bool captured;
+    public Func<bool> IsStartBlocked;
+    private int suppressThroughFrame;
+    private bool pressedOnUI;
+    private readonly System.Collections.Generic.List<RaycastResult> pointerHits = new System.Collections.Generic.List<RaycastResult>();
+
+    public void SuppressStartClick() { suppressThroughFrame = Time.frameCount + 2; }
+
+    private bool PointerIsOverButton(Vector2 position)
+    {
+        if (EventSystem.current == null) return false;
+        pointerHits.Clear();
+        EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = position }, pointerHits);
+        foreach (RaycastResult hit in pointerHits)
+            if (hit.gameObject != null && hit.gameObject.GetComponentInParent<Button>() != null) return true;
+        return false;
+    }
 
     public void Bind(Action callback)
     {
@@ -32,9 +50,20 @@ public sealed class StartScreenClickAnywhere : MonoBehaviour
     private void Update()
     {
         if (!Application.isPlaying || Time.frameCount <= enabledFrame + 1 || start == null) return;
+        bool pressed = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+        pressed |= Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame;
+        bool touch = Touchscreen.current != null &&
+            (Touchscreen.current.primaryTouch.press.isPressed || Touchscreen.current.primaryTouch.press.wasReleasedThisFrame);
+        Vector2 position = touch ? Touchscreen.current.primaryTouch.position.ReadValue() :
+            Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero;
+        if (pressed) pressedOnUI = (IsStartBlocked?.Invoke() ?? false) || PointerIsOverButton(position);
         bool released = Mouse.current != null && Mouse.current.leftButton.wasReleasedThisFrame;
         released |= Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasReleasedThisFrame;
         if (!released) return;
+        bool blocked = pressedOnUI || Time.frameCount <= suppressThroughFrame ||
+            (IsStartBlocked?.Invoke() ?? false) || PointerIsOverButton(position);
+        pressedOnUI = false;
+        if (blocked) return;
         Action callback = start;
         start = null;
         StartCoroutine(FadeThenStart(callback));

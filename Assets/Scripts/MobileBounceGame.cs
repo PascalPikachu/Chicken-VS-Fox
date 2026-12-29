@@ -521,7 +521,7 @@ public class MobileBounceGame : MonoBehaviour
     public GameObject safetyLineObject;
     [InspectorName("安全线图层顺序")]
     [Tooltip("红色安全线的显示图层。鸡蛋和投掷物使用更高的图层，因此会显示在安全线之上。")]
-    public int safetyLineSortingOrder = 90;
+    public int safetyLineSortingOrder = 0;
     [InspectorName("深色格子图片")]
     public Sprite darkCellSprite;
     [InspectorName("浅色格子图片")]
@@ -3850,7 +3850,8 @@ public class MobileBounceGame : MonoBehaviour
         if (renderer == null)
             renderer = minimumAimGuide.AddComponent<SpriteRenderer>();
         // 安全线必须低于所有鸡蛋，避免鸡蛋经过底部时被红线盖住。
-        renderer.sortingOrder = Mathf.Min(safetyLineSortingOrder, EggSortingOrder - 1);
+        safetyLineSortingOrder = 0;
+        renderer.sortingOrder = 0;
         if (visualLibrary == null) visualLibrary = FindFirstObjectByType<MobileBounceVisualLibrary>();
         var safetyArt = visualLibrary != null ? visualLibrary.GetBattleArt(renderer) : null;
         if (safetyArt != null)

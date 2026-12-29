@@ -45,7 +45,8 @@ public sealed class GameFontLibrary : MonoBehaviour
             {
                 if (entry.font != null && entry.target.font != entry.font) entry.target.font = entry.font;
                 if (entry.target.fontSize != size) entry.target.fontSize = size;
-                if (entry.overrideContent && entry.target.text != entry.content) entry.target.text = entry.content;
+                if (entry.overrideContent && entry.target.GetComponent<GameLocalizedText>() == null
+                    && entry.target.text != entry.content) entry.target.text = entry.content;
             }
             if (!string.IsNullOrEmpty(entry.dynamicKey))
                 foreach (var pair in dynamicTexts)
