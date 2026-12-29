@@ -13,6 +13,7 @@
 # IDE and generated project files
 .vs/
 .idea/
+.vscode/
 .gradle/
 *.csproj
 *.sln
@@ -22,6 +23,14 @@
 *.pidb
 *.pdb
 *.mdb
+
+# Temporary Unity recovery data
+Assets/_Recovery/
+Assets/_Recovery.meta
+
+# Large source-art backup; keep out of the public Git repository
+Assets/AAA_MJ_素材备份/
+Assets/AAA_MJ_素材备份.meta
 
 # Local/generated project archives and builds
 Eggsplosion.zip
